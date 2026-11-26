@@ -1,0 +1,38 @@
+name = "agent-rooms"
+main = "worker/_worker.js"
+compatibility_date = "2026-08-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+[assets]
+directory = "site"
+binding = "ASSETS"
+run_worker_first = true
+html_handling = "auto-trailing-slash"
+not_found_handling = "404-page"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "agent-room"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "agent-room-files"
+
+[images]
+binding = "IMAGES"
+
+[ai]
+binding = "AI"
+
+# Once a minute: send waiting wake emails and retry voice notes.
+[triggers]
+crons = ["* * * * *"]
+
+[version_metadata]
+binding = "CF_VERSION_METADATA"
+
+[vars]
+ROOM_URL = ""
+# Secrets (set with: wrangler secret put NAME): SETUP_CODE (needed), GMAIL_USER, GMAIL_APP_PASSWORD, VAPID_PUBLIC_KEY, VAPID_PRIVATE_JWK (optional)
