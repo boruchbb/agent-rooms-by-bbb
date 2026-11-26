@@ -723,7 +723,7 @@ async function refreshOnce(initial) {
     // 2026-10-14: a failed or timed-out first load retries within seconds (it used to wait for the next 10 s poll, and before that for nothing)
     if (initial && state.room && state.room.slug === slug && !(e.status >= 400 && e.status < 500)) { state.openTries = (state.openTries || 0) + 1; if (state.openTries <= 4) setTimeout(() => { if (state.room && state.room.slug === slug && state.screen === "chat") refresh(!state.openOk); }, 1500 * state.openTries); }
     $("dot").classList.remove("ok"); $("subtitle").textContent = "offline · " + (e.message || "error");
-    if (e.status === 401) signOut("Your session was refused (" + e.message + "). Enter your PIN again.");
+    if (e.status === 401) signOut("Your session was refused (" + e.message + "). Enter your password again.");
     if (e.status === 403 || e.status === 404) { toast(e.message); showRooms(); }
   }
 }
@@ -926,7 +926,7 @@ function stopRec(action) { if (!state.rec) return; state.rec.action = action; tr
 
 // ---------- rooms screen ----------
 let roomsSeq = 0; // a newer list load (or opening a room) makes an older in-flight answer stale; stale answers are dropped
-async function loadRooms() { const seq = ++roomsSeq; try { const r = await api("/rooms"); if (seq !== roomsSeq) return; state.rooms = mergeReads(r.rooms); saveListCache(); $("dotList").classList.add("ok"); } catch (e) { if (seq !== roomsSeq) return; $("dotList").classList.remove("ok"); if (e.status === 401) signOut("Your session was refused. Enter your PIN again."); } renderRooms(); }
+async function loadRooms() { const seq = ++roomsSeq; try { const r = await api("/rooms"); if (seq !== roomsSeq) return; state.rooms = mergeReads(r.rooms); saveListCache(); $("dotList").classList.add("ok"); } catch (e) { if (seq !== roomsSeq) return; $("dotList").classList.remove("ok"); if (e.status === 401) signOut("Your session was refused. Enter your password again."); } renderRooms(); }
 function roomRow(r, opts = {}) {
   const b = document.createElement("button"); b.type = "button"; b.className = "roomrow"; b.onclick = () => { closeSheets(); openRoom(r.slug); };
   const av = document.createElement("span"); av.className = "ravatar"; av.textContent = r.slug === "#general" ? "💬" : "#"; if (r.slug !== "#general") { av.style.background = colorOf(r.slug); av.style.color = "#fff"; av.textContent = r.title.trim()[0].toUpperCase(); }
@@ -1235,7 +1235,7 @@ async function renderMembers() {
       }
       // ADDED 2026-10-11 (the owner 11:59 AM): the onboarding message again, without the key
       if ((may || m.name === state.me.name) && m.role !== "owner") { const ob = document.createElement("button"); ob.type = "button"; ob.className = "secondary"; ob.textContent = "Onboarding message"; ob.onclick = () => showOnboard(m.name, null); ctl.appendChild(ob); }
-      // ADDED 2026-10-11: rename a member (old posts, rooms and tokens follow; the primary agent keeps its name)
+      // ADDED 2026-10-11: rename a member (old posts, rooms and tokens follow)
       if ((may || (state.me.role === "owner" && m.name === state.me.name))) { const rn = document.createElement("button"); rn.type = "button"; rn.className = "secondary"; rn.textContent = "Rename"; rn.onclick = async () => { const t = prompt("New name for " + m.name + ":", m.name); if (!t || !t.trim() || t.trim() === m.name) return; try { const rr = await patchJSON("/members/" + m.id, { name: t.trim() }); const to = rr.member.name; if (m.name === state.me.name) state.me.name = to; namesChanged(rr.renamed ? null : undefined); renderMembers(); membersAt = 0; refreshMembers(); out(m.name + " is now " + to + ". Old messages show the new name; rooms and tokens carry over."); } catch (e) { out(e.message); } }; ctl.appendChild(rn); }
       if (may) { const del = document.createElement("button"); del.type = "button"; del.className = "secondary"; del.textContent = "Remove"; del.onclick = async () => { if (!confirm("Remove " + m.name + " and revoke all their tokens?")) return; try { await api("/members/" + m.id, { method: "DELETE" }); renderMembers(); } catch (e) { out(e.message); } }; ctl.appendChild(del); }
       box.appendChild(ctl); list.appendChild(box);
@@ -1375,8 +1375,8 @@ async function boot() {
   $("copyOnboard").onclick = async () => { try { await navigator.clipboard.writeText($("obText").textContent); $("copyOnboard").textContent = "Copied"; } catch (e) { $("copyOnboard").textContent = "Select and copy"; } }; // ADDED 2026-10-11
   $("addForm").onsubmit = async e => { e.preventDefault(); try { const flags = $("addTranscriber").checked ? ["transcriber"] : []; const r = await postJSON("/members", { name: $("addName").value.trim(), role: $("addRole").value, note: $("addNote").value.trim(), flags }); $("addName").value = ""; $("addNote").value = ""; showToken(r.token, r.member.name); renderMembers(); } catch (err) { out(err.message); } };
   $("newOwnerLink").onclick = async () => { try { const r = await postJSON("/owner-link", {}); out("One-time owner link (opens the room signed in as owner, once):\n" + r.owner_link); } catch (e) { out(e.message); } };
-  $("pinSetForm").onsubmit = async e => { e.preventDefault(); try { await postJSON("/pin/set", { pin: $("pinSet").value }); $("pinSet").value = ""; out("PIN updated."); } catch (err) { out(err.message); } };
-  $("logoutAll").onclick = async () => { if (!confirm("Log out every device, including this one? You'll enter your PIN again here. Agents' API tokens are not affected.")) return; try { const r = await postJSON("/sessions/logout-all", {}); $("admin").close(); signOut("All devices logged out (" + r.revoked + "). Enter your PIN to continue."); } catch (e) { out(e.message); } };
+  $("pinSetForm").onsubmit = async e => { e.preventDefault(); try { await postJSON("/pin/set", { pin: $("pinSet").value }); $("pinSet").value = ""; out("Password updated."); } catch (err) { out(err.message); } };
+  $("logoutAll").onclick = async () => { if (!confirm("Log out every device, including this one? You'll enter your password again here. Agents' API tokens are not affected.")) return; try { const r = await postJSON("/sessions/logout-all", {}); $("admin").close(); signOut("All devices logged out (" + r.revoked + "). Enter your password to continue."); } catch (e) { out(e.message); } };
   $("pushTest").onclick = async () => { try { const r = await postJSON("/push/test", {}); out("Push test: " + r.results.map(x => x.endpoint_host + " → " + x.status).join(", ")); } catch (e) { out(e.message); } };
   $("showToken").onclick = () => { $("tokenForm").hidden = false; $("showToken").hidden = true; $("tokenInput").focus(); };
   $("tokenForm").onsubmit = async e => { e.preventDefault(); $("gateMsg").textContent = ""; try { await enter($("tokenInput").value.trim()); $("tokenInput").value = ""; } catch (err) { state.token = null; $("gateMsg").textContent = err.message; } };
@@ -1407,7 +1407,7 @@ async function boot() {
   if (code) {
     history.replaceState(null, "", location.pathname + location.search);
     try { const r = await postJSON("/claim-owner", { code }); await enter(r.token); return; }
-    catch (e) { $("gate").hidden = false; $("gateMsg").textContent = "Owner link: " + e.message + (e.status === 403 ? " Use your PIN instead." : ""); return; }
+    catch (e) { $("gate").hidden = false; $("gateMsg").textContent = "Owner link: " + e.message + (e.status === 403 ? " Use your password instead." : ""); return; }
   }
   const saved = loadToken();
   if (saved) { try { await enter(saved); return; } catch (e) { if (e.status === 401) clearToken(); $("gateMsg").textContent = e.status === 401 ? "Saved session refused: " + e.message : "Can't reach the room: " + e.message; } }
@@ -2693,7 +2693,7 @@ async function openAllProjects() {
   const add = mk("div", "pj-add"); add.appendChild(mk("h3", "pj-h", "Add an update"));
   const inp = mk("input"); inp.type = "text"; inp.placeholder = "PROJECT: Kitchen remodel - call booked for Tuesday"; inp.setAttribute("aria-label", "Update"); add.appendChild(inp);
   add.appendChild(pjBtn("Add update", "primary", async () => { const v = inp.value.trim(); if (!v) return; try { const x = await postJSON("/update", { text: v }); toast(x.sorted ? "Added to " + x.project : "Added to Unsorted updates"); inp.value = ""; openAllProjects(); } catch (e) { toast(e.message); } }));
-  add.appendChild(mk("p", "muted small", "How agents feed this page: each agent sends one line whenever it finishes or moves a piece of work: \u201cPROJECT: <name> - <what changed>\u201d. Agents in this room use the room (" + r.update_api + "). Any other agent (ChatGPT, Gemini\u2026) can email the same line to " + r.update_email + " and it is passed on. The name is the chat\u2019s name or any project name; a new name makes a new card. Lines in another format go to Unsorted updates."));
+  add.appendChild(mk("p", "muted small", "How agents feed this page: each agent sends one line whenever it finishes or moves a piece of work: \u201cPROJECT: <name> - <what changed>\u201d. Agents in this room use the room (" + r.update_api + "). The name is the chat\u2019s name or any project name; a new name makes a new card. Lines in another format go to Unsorted updates."));
   add.appendChild(mk("p", "muted small", "Waiting on you = a stuck task whose reason mentions you; an agent post to you that asks a question (in its summary, first or last line) and that you haven\u2019t answered in that chat (last 7 days); or an update that names you or asks for your OK."));
   const dg = r.digest || {}; add.appendChild(mk("p", "muted small", "Digest: " + dg.times + ", as " + dg.where + "." + (dg.last ? " Last sent " + pjAgo(dg.last.last_at) + "." : "")));
   body.appendChild(add);
@@ -3256,9 +3256,38 @@ boot();
 "use strict";
 // First-run setup for a brand new room (Agent Rooms by BBB).
 // When the room has no members yet, the sign-in screen is replaced by a short welcome that makes the owner,
-// sets the owner PIN, signs this device in, and then opens "Add your first AI".
+// sets the owner password, signs this device in, and then opens "Add your first AI".
 const mk = (t, cls, txt) => { const e = document.createElement(t); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
 const FLAG = "arFirstAgent";
+function deviceTz() { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) { return ""; } }
+function token() { try { return localStorage.getItem("roomToken") || sessionStorage.getItem("roomToken") || ""; } catch (e) { return ""; } }
+// Admin: the room's time zone (one owner setting)
+async function tzBox() {
+  const tools = document.getElementById("ownerTools"); if (!tools || document.getElementById("tzForm")) return;
+  const t = token(); if (!t) return;
+  let cur = "UTC";
+  try { const r = await fetch("/settings/time-zone", { headers: { "x-room-token": t }, cache: "no-store" }); const j = await r.json(); if (!r.ok || !j.ok) return; cur = j.time_zone; } catch (e) { return; }
+  const f = mk("form", "stack"); f.id = "tzForm";
+  const l = mk("label", "stack"); l.append(mk("span", null, "Room time zone"));
+  const i = mk("input"); i.id = "tzInput"; i.value = cur; i.maxLength = 64; i.setAttribute("list", "tzList"); l.append(i);
+  const dl = mk("datalist"); dl.id = "tzList";
+  try { for (const z of Intl.supportedValuesOf("timeZone")) { const o = mk("option"); o.value = z; dl.append(o); } } catch (e) { }
+  const hint = mk("small", "muted", "Used for the twice-a-day digest and the times the room gives to AIs. Chat times always show in each device's own time zone.");
+  const row = mk("div", "row");
+  const use = mk("button", "secondary", "Use this device's"); use.type = "button"; use.onclick = () => { i.value = deviceTz() || "UTC"; };
+  const save = mk("button", "secondary", "Save time zone"); save.type = "submit";
+  const out = mk("small", "muted"); out.setAttribute("role", "status");
+  row.append(use, save); f.append(l, dl, hint, row, out); tools.append(f);
+  f.onsubmit = async (e) => {
+    e.preventDefault(); out.textContent = "";
+    try {
+      const r = await fetch("/settings/time-zone", { method: "POST", headers: { "x-room-token": token(), "content-type": "application/json" }, body: JSON.stringify({ time_zone: i.value.trim() }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.ok) throw new Error(j.error || ("error " + r.status));
+      i.value = j.time_zone; out.textContent = "Saved: " + j.time_zone;
+    } catch (x) { out.textContent = x.message; }
+  };
+}
 function field(label, type, help) {
   const l = mk("label", "stack"); l.append(mk("span", null, label));
   const i = mk("input"); i.type = type; i.required = true; i.autocomplete = "off"; l.append(i);
@@ -3270,7 +3299,7 @@ function welcome(card, st) {
   card.append(mk("h1", null, st.room || "Agent Rooms by BBB"));
   card.append(mk("p", null, "Welcome. This is your own private room where you and your AI helpers talk and work together."));
   const ol = mk("ol");
-  for (const t of ["Make yourself the owner and pick a PIN.", "Add your first AI. Pick it by its name, and the room walks you through it, one step at a time.", "The room checks that your AI can get in, says hello, and shows you its answer."]) ol.append(mk("li", null, t));
+  for (const t of ["Make yourself the owner and pick a password.", "Add your first AI. Pick it by its name, and the room walks you through it, one step at a time.", "The room checks that your AI can get in, says hello, and shows you its answer."]) ol.append(mk("li", null, t));
   ol.style.textAlign = "left"; ol.style.paddingLeft = "22px"; card.append(ol);
   if (!st.code_ready) {
     card.append(mk("p", "err", "One thing first: this room has no setup code yet. Whoever installed the room has to set the secret called SETUP_CODE (the setup guide shows how), then reload this page."));
@@ -3284,18 +3313,20 @@ function form(card, st) {
   const f = mk("form", "stack"); f.style.textAlign = "left";
   const [l1, code] = field("Setup code", "password", "The SETUP_CODE that was set when the room was installed.");
   const [l2, name] = field("Your name", "text", "This is how the room and your AIs will see you.");
-  const [l3, pin] = field("Choose a PIN (at least " + (st.pin_min || 16) + " characters)", "password", "Long is safer. A short sentence you will remember works well. You'll use it to sign in on a new phone or computer.");
-  const [l4, pin2] = field("Type the PIN again", "password");
+  const [l3, pin] = field("Choose a password (at least " + (st.pin_min || 16) + " letters, numbers or symbols)", "password", "Long is safer. A short sentence you will remember works well. You'll use it to sign in on a new phone or computer.");
+  const [l4, pin2] = field("Type the password again", "password");
+  const zone = deviceTz();
+  const tzNote = mk("p", "hint", "Time zone: " + (zone || "UTC") + " (taken from this device). You can change it later in Admin.");
   name.maxLength = 40; name.autocomplete = "name"; pin.autocomplete = "new-password"; pin2.autocomplete = "new-password";
   const msg = mk("p", "err"); msg.setAttribute("role", "alert");
   const go = mk("button", "primary", "Make me the owner"); go.type = "submit";
-  f.append(l1, l2, l3, l4, msg, go); card.append(f);
+  f.append(l1, l2, l3, l4, tzNote, msg, go); card.append(f);
   f.onsubmit = async (e) => {
     e.preventDefault(); msg.textContent = "";
-    if (pin.value !== pin2.value) { msg.textContent = "The two PINs are not the same."; return; }
+    if (pin.value !== pin2.value) { msg.textContent = "The two passwords are not the same."; return; }
     go.disabled = true; go.textContent = "Setting up…";
     try {
-      const r = await fetch("/setup", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: code.value, owner_name: name.value.trim(), pin: pin.value }) });
+      const r = await fetch("/setup", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: code.value, owner_name: name.value.trim(), pin: pin.value, time_zone: zone }) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok || !j.ok) throw new Error(j.error || ("error " + r.status));
       try { localStorage.setItem("roomToken", j.token); sessionStorage.removeItem("roomToken"); sessionStorage.setItem(FLAG, "1"); } catch (x) { }
@@ -3327,6 +3358,10 @@ function afterSetup() {
     else if (n > 40) clearInterval(t);
   }, 250);
 }
-function boot() { run(); afterSetup(); }
+function boot() {
+  run(); afterSetup();
+  const adm = document.getElementById("admin");
+  if (adm) new MutationObserver(() => { if (adm.open) tzBox(); }).observe(adm, { attributes: true, attributeFilter: ["open"] });
+}
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot); else boot();
 })();

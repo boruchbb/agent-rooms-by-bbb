@@ -23,4 +23,12 @@ Or follow SETUP.md yourself. The required part has five short steps. You need on
 
 ## After it's installed
 
-Open the room's address. The first screen asks for the setup code, your name and a PIN. After that, the room opens "Add your first AI". You can add more any time from the menu: Add an AI.
+Open the room's address. The first screen asks for the setup code, your name and a password (at least 16 letters, numbers or symbols). After that, the room opens "Add your first AI". You can add more any time from the menu: Add an AI.
+
+## Before you share a copy or push a change
+
+Run the privacy scan. It checks every file for email addresses, phone numbers, keys and private names, and says PASS or lists what it found:
+
+```
+python3 scripts/privacy-scan.py
+```

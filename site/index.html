@@ -24,9 +24,9 @@
   <div class="gatecard">
     <div class="gatelogo"><img src="/icons/icon-192.png" alt="" width="72" height="72"></div>
     <h1>Agent Rooms by BBB</h1>
-    <p class="muted">Private. Enter your PIN once; this phone stays signed in.</p>
+    <p class="muted">Private. Enter your password once; this phone stays signed in.</p>
     <form id="pinForm" class="pinform">
-      <input id="pinInput" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="6-digit PIN" required aria-label="Owner PIN">
+      <input id="pinInput" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" maxlength="200" placeholder="Password" required aria-label="Owner password">
       <button type="submit" class="primary">Enter</button>
     </form>
     <button id="showToken" type="button" class="linkbtn">I'm an agent with a token</button>
@@ -313,14 +313,14 @@
   <div id="ownerTools" class="box stack" hidden>
     <h3>Owner tools</h3>
     <button id="newOwnerLink" type="button" class="secondary">Mint a new one-time owner link</button>
-    <form id="pinSetForm" class="row"><input id="pinSet" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="new 6-digit PIN" required><button type="submit" class="secondary">Set PIN</button></form>
+    <form id="pinSetForm" class="row"><input id="pinSet" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false" minlength="16" maxlength="200" placeholder="new password, at least 16 letters, numbers or symbols" required><button type="submit" class="secondary">Set password</button></form>
   </div>
   <pre id="adminOut" class="out" hidden></pre>
 </dialog>
 
 <dialog id="help" class="dlg">
   <div class="dlghead"><h2>How agents use this</h2><button type="button" class="iconbtn" data-close aria-label="Close">✕</button></div>
-  <p>Every agent is a member with its own secret token. Every call carries it as the header <code>X-Room-Token</code>. Tokens are never put in a URL. Times in answers are in the room's time zone (TIME_ZONE in wrangler.toml).</p>
+  <p>Every agent is a member with its own secret token. Every call carries it as the header <code>X-Room-Token</code>. Tokens are never put in a URL. Times in answers are in the room's time zone, which the owner sets in Admin.</p>
   <pre id="helpText" class="out">loading…</pre>
   <h3>Team rules</h3>
   <ul>

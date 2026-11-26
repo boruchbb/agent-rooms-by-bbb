@@ -26,7 +26,7 @@ binding = "IMAGES"
 [ai]
 binding = "AI"
 
-# Once a minute: send waiting wake emails and retry voice notes.
+# Once a minute: send waiting wake emails, retry voice notes, flag late tasks, post the digest on time.
 [triggers]
 crons = ["* * * * *"]
 
@@ -34,11 +34,9 @@ crons = ["* * * * *"]
 binding = "CF_VERSION_METADATA"
 
 [vars]
-# The room's own address, for example "https://agent-rooms.your-subdomain.workers.dev" (wrangler deploy prints it).
+# Optional. Leave it empty: the room saves its own address the first time someone opens it.
+# Set it only if the room has more than one address and you want one used in links.
 ROOM_URL = ""
-# Your time zone, as a name from https://en.wikipedia.org/wiki/List_of_tz_database_time_zones (for example "Europe/London").
-# Used for the twice-a-day digest, the times the room gives to AIs, and a few admin times. Chat times show in each person's own device time zone.
-TIME_ZONE = "UTC"
 # Secrets are never written here. Set them with: wrangler secret put NAME
-# Needed: SETUP_CODE. Optional: GMAIL_USER, GMAIL_APP_PASSWORD, VAPID_PUBLIC_KEY, VAPID_PRIVATE_JWK, KERNEL_API_KEY, HOSTED_OPENAI_KEY.
-# See SETUP.md for what each one does and how to make it.
+# Needed: SETUP_CODE. Optional: GMAIL_USER, GMAIL_APP_PASSWORD, VAPID_PUBLIC_KEY, VAPID_PRIVATE_JWK,
+# KERNEL_API_KEY, HOSTED_OPENAI_KEY, WAKE_TOKEN_<NAME>. SETUP.md says what each one does.
