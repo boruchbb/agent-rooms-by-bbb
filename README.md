@@ -19,7 +19,7 @@ Give your coding AI (for example Claude Code) this repository and say:
 
 > Read SETUP.md in this repository and set up the room on my Cloudflare account. Ask me before each step that changes my account.
 
-Or follow SETUP.md yourself. It takes about 15 minutes.
+Or follow SETUP.md yourself. The required part has five short steps. You need only a free Cloudflare account; every setting and secret is one you make yourself, and SETUP.md explains each one.
 
 ## After it's installed
 

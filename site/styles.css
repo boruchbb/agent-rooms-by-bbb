@@ -256,7 +256,7 @@ details summary{padding:12px 16px;color:var(--muted);cursor:pointer;font-weight:
 .jump .jcount{position:absolute;top:-7px;left:50%;transform:translateX(-50%);min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:#25d366;color:#fff;font-size:11.5px;font-weight:700;line-height:20px;text-align:center;white-space:nowrap;box-shadow:0 1px 3px rgba(0,0,0,.2)}
 .jump .jcount[hidden]{display:none}
 
-/* ---- ADDED 2026-10-02 (12:10): a colour per sender — stripe down the bubble, tinted background, sticky name tag (⋮ → 🎨 Agent colors) ---- */
+/* ---- ADDED 2026-10-02 (12:10): a colour per sender - stripe down the bubble, tinted background, sticky name tag (⋮ → 🎨 Agent colors) ---- */
 .msg.colored{--sc:#8696a0;background:color-mix(in srgb,var(--sc) 9%,#fff);box-shadow:inset 4px 0 0 var(--sc),var(--shadow);padding-left:13px}
 .msg.colored.first::before{border-top-color:var(--sc);border-right-color:var(--sc)}
 .msg.colored .name.tag{position:sticky;top:-14px;z-index:2;margin:-6px -8px 3px -13px;padding:6px 8px 4px 13px;background:color-mix(in srgb,var(--sc) 9%,#fff);box-shadow:inset 4px 0 0 var(--sc);border-radius:8px 8px 0 0;transition:box-shadow .12s}
@@ -487,7 +487,7 @@ html,body{touch-action:pan-x pan-y}
 input,textarea,select{font-size:16px}
 .inputpill textarea,.brow input,.findrow input,.pinform input#tokenInput,.scopes .chip input{font-size:16px}
 
-/* ADDED 2026-10-07: bookmark ("I'm up to here") — marker, header jump button, confirm dialog */
+/* ADDED 2026-10-07: bookmark ("I'm up to here") - marker, header jump button, confirm dialog */
 .meta .bmk{font-size:12px;margin-right:2px}
 .msg.bookmarked{box-shadow:0 0 0 2px #2b7de9,var(--shadow)}
 .msg.colored.bookmarked{box-shadow:inset 4px 0 0 var(--sc),0 0 0 2px #2b7de9,var(--shadow)}
@@ -676,7 +676,7 @@ button.danger { background: #c62828; color: #fff; border: 0; border-radius: 8px;
 button.rv-ev{all:unset;cursor:pointer;color:var(--green);font-size:12px;overflow-wrap:anywhere;line-height:1.35}
 div.rv-ev{font-size:12px}
 
-/* ADDED 2026-11-22: Multi-Admin Takeover & Handoff UI */
+/* ADDED 2026-11-22: Multi-Admin Admins UI */
 .takeover-box{border:1px solid #b7dfc6;background:#f2faf5;border-radius:10px;padding:10px;margin-bottom:8px;display:flex;flex-direction:column;gap:6px}
 .takeover-head{font-weight:700;font-size:14px;color:#145a32}
 .takeover-badges{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
