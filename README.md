@@ -27,7 +27,7 @@ Open the room's address. The first screen asks for the setup code, your name and
 
 ## Before you share a copy or push a change
 
-Run the privacy scan. It checks every file for email addresses, phone numbers, keys and private names, and says PASS or lists what it found:
+Run the privacy scan. It checks every file for email addresses, phone numbers, keys, private names, and code left over from the original owner's main-agent wake feature, which was taken out of this copy (the full list is at the top of scripts/privacy-scan.py). It says PASS or lists what it found. It runs only when you run it; nothing runs it for you:
 
 ```
 python3 scripts/privacy-scan.py

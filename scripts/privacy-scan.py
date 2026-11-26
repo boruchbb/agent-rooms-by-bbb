@@ -11,6 +11,10 @@ It fails (exit code 1) when it finds any of these in a text file:
   4. a name of the original owner's own agents, rooms, sites or people, including "Tab" used as a name.
      These names are kept only as salted SHA-256 hashes in scripts/privacy-names.sha256,
      so this repository doesn't spell them out.
+  5. code left over from the original owner's "primary agent" feature, which was taken out of this copy:
+     the blank-name ("\0") member checks, the tab-named wake code, the owner digest email, the Resend
+     email service and the words "primary agent". Each AI's own Gmail wake email is not part of this and
+     is allowed, and so is the blank character in the normal Gmail sign-in line.
 
 To check names of your own as well, put them in a file called .privacy-names.txt next to this
 repository's README (one name per line). That file is listed in .gitignore, so it is never committed.
@@ -58,6 +62,18 @@ HEX_RE = re.compile(r"[0-9a-f]{6,}")
 HOST_RE = re.compile(r"[a-z0-9-]+(?:\.[a-z0-9-]+)+")
 # "tab" is fine as a browser tab, the Tab key or a tab on a page; "Tab" as the name of an agent is not.
 TAB_NAME = re.compile(r"(?<![A-Za-z_.\-\"'#])Tab(?:'s)?\b(?![,\-_\"'<]| key| bar|s\b| or Shift)")
+# Leftovers of the removed "primary agent" feature (check 5). Only code and docs are checked, not site/vendor.
+LEFTOVER = [
+    ("blank-name member check", re.compile(r'"\\0"')),
+    ("tab-named wake code", re.compile(r"\b(?:tab_wake|tabWakeOn|tabOn|tabOnP)\b")),
+    ("old wake queue", re.compile(r"\b(?:queueWake|flushWake|wakeStatus)\b")),
+    ("owner digest email", re.compile(r"\b(?:UPDATE_EMAIL\w*|primaryActiveAdmin)\b")),
+    ("Resend email service", re.compile(r"resend\.com|\bRESEND\w*|\bresend\b")),
+    ("old wake address setting", re.compile(r"\benv\.WAKE_(?:TO|FROM)\b")),
+    ("\"primary agent\" wording", re.compile(r"(?i)\bprimary agent")),
+]
+# The normal Gmail sign-in line sends a blank character before and after the user name; that is allowed.
+LEFTOVER_OK = re.compile(r'"\\0" \+ user \+ "\\0"')
 TAB_FINE = re.compile(r"Enter, Tab|Tab, Escape|Shift\+Tab|press Tab|the Tab key|\"Tab\"|'Tab'|>Tab<|Tab \(|key: \"Tab")
 
 
@@ -145,7 +161,7 @@ def main():
             continue
         n += 1
         vendor = rel.startswith(VENDOR)
-        me = os.path.abspath(p) == os.path.abspath(__file__)
+        me = os.path.abspath(p) == os.path.abspath(__file__) or rel == os.path.join("scripts", "privacy-scan.py")
         for i, line in enumerate(t.splitlines(), 1):
             where = f"{rel}:{i}"
             for w in name_hits(line, names, me or "__AR_CATALOG" in line):
@@ -155,6 +171,12 @@ def main():
             for m in ([] if me else TAB_NAME.finditer(line)):
                 if not TAB_FINE.search(line[max(0, m.start() - 12):m.end() + 12]):
                     bad.append(f"{where} \"Tab\" used as a name: ...{line[max(0, m.start() - 40):m.end() + 30]}...")
+            if not me:
+                code = LEFTOVER_OK.sub(" ", line)
+                for k, r in LEFTOVER:
+                    m = r.search(code)
+                    if m:
+                        bad.append(f"{where} leftover of the removed primary-agent feature ({k}): ...{code[max(0, m.start() - 30):m.end() + 30]}...")
             for k, r in KEYS:
                 m = r.search(line)
                 if m:
@@ -169,13 +191,13 @@ def main():
                     bad.append(f"{where} phone number: {m.group(0)}")
     hashed = sum(len(v) for v in names.values())
     print(f"Privacy scan of {ROOT}")
-    print(f"  {n} text files, {hashed} hashed names, {len(KEYS)} key patterns, email and phone checks")
+    print(f"  {n} text files, {hashed} hashed names, {len(KEYS)} key patterns, email and phone checks, {len(LEFTOVER)} removed-feature checks")
     if bad:
         print(f"\nFOUND {len(bad)} problem(s):")
         for b in bad[:300]:
             print("  " + b)
         sys.exit(1)
-    print("\nPASS: no email addresses (other than example.com ones), no phone numbers other than 732-540-5600, nothing that looks like a key, none of the private names")
+    print("\nPASS: no email addresses (other than example.com ones), no phone numbers other than 732-540-5600, nothing that looks like a key, none of the private names, no leftovers of the removed primary-agent feature")
 
 
 if __name__ == "__main__":
