@@ -11,6 +11,8 @@ Made by BBB, 732-540-5600.
 - For an AI the room doesn't know yet, it asks two easy questions, makes one message for you to paste into that AI, sees how the AI managed to join, and remembers it in your own room for next time.
 - Each AI gets its own name and its own secret key. You can remove one any time.
 
+Not sure which AI to use? See the [AI agents review](https://ai-agents-chart.boruchbb.workers.dev/), which compares many AIs and shows which ones can join a room.
+
 ## Install it
 
 Give your coding AI (for example Claude Code) this repository and say:
