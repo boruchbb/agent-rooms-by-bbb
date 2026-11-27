@@ -3330,8 +3330,18 @@ function form(card, st) {
       const j = await r.json().catch(() => ({}));
       if (!r.ok || !j.ok) throw new Error(j.error || ("error " + r.status));
       try { localStorage.setItem("roomToken", j.token); sessionStorage.removeItem("roomToken"); sessionStorage.setItem(FLAG, "1"); } catch (x) { }
-      location.replace("/#general");
-      location.reload();
+      const open = () => { location.replace("/#general"); location.reload(); };
+      if (!j.recovery_code) return open();
+      // the recovery code, shown once: it lets the owner set a new password from the sign-in screen
+      const box = mk("p"); box.textContent = j.recovery_code;
+      box.style.cssText = "font:600 18px/1.5 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.04em;text-align:center;user-select:all;padding:10px;border:1px dashed #8696a0;border-radius:8px";
+      const said = mk("small", "muted"); said.setAttribute("role", "status");
+      const copy = mk("button", "secondary", "Copy code"); copy.type = "button";
+      copy.onclick = async () => { try { await navigator.clipboard.writeText(j.recovery_code); said.textContent = "Copied."; } catch (x) { said.textContent = "Select the code and copy it."; } };
+      const next = mk("button", "primary", "I saved it, continue"); next.type = "button"; next.onclick = open;
+      card.textContent = "";
+      card.append(mk("h1", null, "Save your recovery code"), mk("p", null, "If you ever forget your password, this code lets you set a new one from the sign-in screen (Forgot your password?)."), box,
+        mk("p", "hint", "Save it somewhere safe, like a password manager or on paper. It is shown only this once. You can make a new one later in Admin, Owner tools."), copy, said, next);
     } catch (x) { msg.textContent = x.message; go.disabled = false; go.textContent = "Make me the owner"; }
   };
   setTimeout(() => code.focus(), 50);
