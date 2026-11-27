@@ -29,13 +29,15 @@ You need a free GitHub account and a Cloudflare account (the $5 a month Workers 
 
 Then open that address and follow "After it's installed" below. It works on a phone too, though a computer is easier the first time.
 
-### The other way: a coding AI or a terminal
+### The other ways: one command, or a coding AI
 
-Give your coding AI (for example Claude Code) this repository and say:
+On a computer with Node.js 22 or newer, in your copy of this code, run `node scripts/install.mjs`. It does the same as the button and prints the room's address and setup code.
+
+Or give your coding AI (for example Claude Code) this repository and say:
 
 > Read SETUP.md in this repository and set up the room on my Cloudflare account. Ask me before each step that changes my account.
 
-Or follow SETUP.md yourself. The required part has four short steps. Every setting and secret is one you make yourself, and SETUP.md explains each one.
+SETUP.md also has the steps by hand, and explains every setting and secret.
 
 ## After it's installed
 
