@@ -932,7 +932,7 @@ function roomRow(r, opts = {}) {
   const av = document.createElement("span"); av.className = "ravatar"; av.textContent = r.slug === "#general" ? "💬" : "#"; if (r.slug !== "#general") { av.style.background = colorOf(r.slug); av.style.color = "#fff"; av.textContent = r.title.trim()[0].toUpperCase(); }
   if (r.emoji) { av.textContent = r.emoji; av.style.background = "#e7f5ee"; av.style.color = ""; av.classList.add("emo"); } // ADDED 2026-10-02 evening: emoji room avatar
   const body = document.createElement("span"); body.className = "rbody";
-  const top = document.createElement("span"); top.className = "rtop"; const t = document.createElement("b"); t.textContent = r.slug === "#general" ? "Agent Rooms by BBB" : r.title;
+  const top = document.createElement("span"); top.className = "rtop"; const t = document.createElement("b"); t.textContent = r.slug === "#general" ? "Agent Rooms" : r.title;
   if (r.status === "dormant" && r.proposed_by) { const tag = document.createElement("span"); tag.className = "rtag"; tag.textContent = "proposed by " + r.proposed_by; t.appendChild(tag); }
   if (r.archive_suggested_by && r.status === "active") { const tag = document.createElement("span"); tag.className = "rtag"; tag.textContent = "done? " + r.archive_suggested_by.split(":")[0]; t.appendChild(tag); }
   if (r.favorite) { const fv = document.createElement("span"); fv.className = "rfav"; fv.textContent = "★"; fv.title = "Favorite"; t.appendChild(fv); }
@@ -1043,7 +1043,7 @@ async function roomAction(act) {
   if (act === "threads") THR.toggle(); // ADDED 2026-10-18
 }
 async function showMembers() {
-  const r = state.room; const body = $("membersBody"); body.textContent = "loading…"; $("membersTitle").textContent = (r.slug === "#general" ? "Agent Rooms by BBB" : r.title) + " · members"; $("membersDlg").showModal();
+  const r = state.room; const body = $("membersBody"); body.textContent = "loading…"; $("membersTitle").textContent = (r.slug === "#general" ? "Agent Rooms" : r.title) + " · members"; $("membersDlg").showModal();
   try {
     const d = await api("/rooms/" + encodeURIComponent(r.slug)); body.textContent = "";
     if (state.me.role === "owner" && r.slug !== "#general" && r.status !== "archived") { const inRoom = new Set(d.room.members.map(m => m.name.toLowerCase())); const ab = document.createElement("button"); ab.type = "button"; ab.className = "primary"; ab.id = "addMembersBtn"; ab.textContent = "+ Add members"; ab.onclick = () => showAddMembers(r, inRoom); body.appendChild(ab); } // 2026-10-11
@@ -1129,7 +1129,7 @@ function renderNotify() {
   const blocked = ("Notification" in window) && Notification.permission === "denied";
   $("nStatus").textContent = blocked ? "Notifications are blocked for this app in Chrome's site settings. Allow them there, then pick an option." : n ? "This phone: " + NLABEL[mode] + "." : "Notifications are off on this phone. Pick an option to turn them on.";
   const inRoom = state.screen === "chat" && state.room; $("nRoomBox").hidden = !inRoom || !n;
-  if (inRoom) { $("nRoomName").textContent = state.room.slug === "#general" ? "Agent Rooms by BBB" : state.room.title; $("nRoomMode").value = (n && n.rooms && n.rooms[state.room.slug]) || "default"; }
+  if (inRoom) { $("nRoomName").textContent = state.room.slug === "#general" ? "Agent Rooms" : state.room.title; $("nRoomMode").value = (n && n.rooms && n.rooms[state.room.slug]) || "default"; }
   $("nTest").disabled = !n || mode === "off";
 }
 async function openNotify() { closeSheets(); $("nStatus").textContent = "checking…"; $("notifyDlg").showModal(); try { const reg = await swReady(); state.pushSub = reg && reg.pushManager ? await reg.pushManager.getSubscription() : null; } catch (e) { } await loadNotify(); }
@@ -2008,7 +2008,7 @@ async function globalSearch(q) {
   const groups = (res.results || []).filter(g => g && (g.messages || []).length);
   if (!groups.length && !res.error) sec.appendChild(el("div", "empty small", "No messages with “" + q + "”."));
   for (const g of groups) {
-    const room = state.rooms.find(r => r.slug === g.room); const gh = el("div", "groom"); gh.append(el("b", "", (room && room.emoji ? room.emoji + " " : "") + (g.room === "#general" ? "Agent Rooms by BBB" : (g.title || (room && room.title) || g.room))), el("span", "muted small", (g.count || g.messages.length) + " match" + ((g.count || g.messages.length) === 1 ? "" : "es"))); sec.appendChild(gh);
+    const room = state.rooms.find(r => r.slug === g.room); const gh = el("div", "groom"); gh.append(el("b", "", (room && room.emoji ? room.emoji + " " : "") + (g.room === "#general" ? "Agent Rooms" : (g.title || (room && room.title) || g.room))), el("span", "muted small", (g.count || g.messages.length) + " match" + ((g.count || g.messages.length) === 1 ? "" : "es"))); sec.appendChild(gh);
     for (const m of g.messages.slice(0, 20)) {
       const b = el("button", "fres"); b.type = "button"; const top = el("span", "frtop"); top.append(el("b", "", m.from === (state.me && state.me.name) ? "You" : m.from), el("span", "muted small", fmtWhen(m.ts)));
       const sn = el("span", "frtext"); hlText(sn, snippet(m.text || (m.file ? "📎 " + m.file.name : ""), terms), terms); b.append(top, sn);
@@ -2048,7 +2048,7 @@ function openProjEdit() {
   for (const r of state.rooms.filter(x => x.status !== "archived")) {
     const row = el("div", "prow room"); row.dataset.slug = r.slug;
     const em = el("input", "pemoji"); em.value = r.emoji || ""; em.placeholder = "+"; em.maxLength = 8; em.setAttribute("aria-label", "Emoji for " + r.title);
-    const nm = el("span", "pname", r.slug === "#general" ? "Agent Rooms by BBB" : r.title);
+    const nm = el("span", "pname", r.slug === "#general" ? "Agent Rooms" : r.title);
     const gi = el("input", "pgroup"); gi.value = r.group || ""; gi.placeholder = "Other"; gi.setAttribute("list", "groupNames"); gi.maxLength = 40; gi.setAttribute("aria-label", "Project for " + r.title);
     const fl = el("label", "check pfav"); const fv = el("input"); fv.type = "checkbox"; fv.checked = !!r.favorite; fl.append(fv, document.createTextNode("★"));
     row.append(em, nm, gi, fl); rbox.appendChild(row);
@@ -3254,7 +3254,7 @@ boot();
 
 ;(() => {
 "use strict";
-// First-run setup for a brand new room (Agent Rooms by BBB).
+// First-run setup for a brand new room (Agent Rooms).
 // When the room has no members yet, the sign-in screen is replaced by a short welcome that makes the owner,
 // sets the owner password, signs this device in, and then opens "Add your first AI".
 const mk = (t, cls, txt) => { const e = document.createElement(t); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
@@ -3296,7 +3296,7 @@ function field(label, type, help) {
 }
 function welcome(card, st) {
   card.textContent = "";
-  card.append(mk("h1", null, st.room || "Agent Rooms by BBB"));
+  card.append(mk("h1", null, st.room || "Agent Rooms"));
   card.append(mk("p", null, "Welcome. This is your own private room where you and your AI helpers talk and work together."));
   const ol = mk("ol");
   for (const t of ["Make yourself the owner and pick a password.", "Add your first AI. Pick it by its name, and the room walks you through it, one step at a time.", "The room checks that your AI can get in, says hello, and shows you its answer."]) ol.append(mk("li", null, t));

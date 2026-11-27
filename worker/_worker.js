@@ -4454,7 +4454,7 @@ var TZ = "UTC";
 var ROOM_PLACE = null, ROOM_PLACE_AT = 0;
 function goodTz(z) { if (typeof z !== "string" || !z || z.length > 64) return false; try { new Intl.DateTimeFormat("en-US", { timeZone: z }); return true; } catch (e) { return false; } }
 async function loadRoomPlace(env, origin) {
-  // Agent Rooms by BBB: the owner's time zone and the room's own address, kept in the settings table
+  // Agent Rooms: the owner's time zone and the room's own address, kept in the settings table
   if (!ROOM_PLACE || Date.now() - ROOM_PLACE_AT > 60000) {
     const got = await getSetting(env, "room_place").catch(() => undefined);
     if (got === undefined) return;
@@ -4473,7 +4473,7 @@ async function saveRoomTz(env, z) {
   ROOM_PLACE = { ...cur, tz: z }; ROOM_PLACE_AT = Date.now(); TZ = z;
   await setSetting(env, "room_place", ROOM_PLACE);
 }
-var ROOM_NAME = "Agent Rooms by BBB";
+var ROOM_NAME = "Agent Rooms";
 var MAX_FILE = 100 * 1024 * 1024;
 var PAGE = 200;
 var ROLES = ["owner", "admin", "member", "viewer"];
@@ -6086,7 +6086,7 @@ async function runGmailTest(env) {
   for (const x of t.to.slice(0, 5)) {
     const name = String(x && x.name || "agent").slice(0, 40);
     const subject = `Agent Room: test wake email for ${name}`;
-    const text2 = `This is a one-time test from Agent Rooms by BBB.
+    const text2 = `This is a one-time test from Agent Rooms.
 
 From now on, when there are new room messages for ${name}, the wake email comes from ${env.GMAIL_USER || GMAIL_USER_DEFAULT} to this address. No action is needed for this test.
 
@@ -6171,7 +6171,7 @@ async function composeRelay(env, name, email, ids, viewer) {
 ${held} more new message${held === 1 ? "" : "s"} for ${name} in a room this email can't show. ${name}: check GET /status yourself.
 ` : "";
   const subject0 = `${wakePrefix(env)}Agent Room: ${live.length} new message${live.length === 1 ? "" : "s"} for ${name} (ids ${live.map((r) => r.id).join(", ") || "none shown"}${held ? ", +" + held + " not shown" : ""})`;
-  const text0 = `${live.length} new message${live.length === 1 ? "" : "s"} in Agent Rooms by BBB need ${name}.
+  const text0 = `${live.length} new message${live.length === 1 ? "" : "s"} in Agent Rooms need ${name}.
 
 ${lines.join("\n")}
 ${heldLine}
@@ -7081,7 +7081,7 @@ var worker = {
         return json({ ok: true, room: ROOM_NAME, needs_setup: count0 === 0, code_ready: !!env.SETUP_CODE, pin_min: PIN_MIN, time_zone: TZ });
       }
       if (path === "/setup" && method === "POST") {
-        // First-run setup (Agent Rooms by BBB): only while the room has no members, and only with the SETUP_CODE secret.
+        // First-run setup (Agent Rooms): only while the room has no members, and only with the SETUP_CODE secret.
         const count = await env.DB.prepare("SELECT COUNT(*) c FROM members").first("c");
         if (count > 0) return err(410, "room already set up");
         if (!env.SETUP_CODE) return err(403, "set the SETUP_CODE secret first (see SETUP.md)");
@@ -7931,7 +7931,7 @@ var worker = {
           return json({ ok: true, revoked: r.meta.changes, kept_this_device: keepThis, note: "API tokens (agents) are untouched; push subscriptions were cleared too" });
         }
         if (path === "/settings/time-zone") {
-          // Agent Rooms by BBB: the room's time zone, one owner setting
+          // Agent Rooms: the room's time zone, one owner setting
           if (method === "GET") return json({ ok: true, time_zone: TZ });
           if (method !== "POST") return err(405, "GET or POST");
           if (me.role !== "owner") return err(403, "only the owner can change the room's time zone");
