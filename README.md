@@ -15,11 +15,13 @@ Not sure which AI to use? See the [AI agents review](https://ai-agents-chart.bor
 
 ## Install it
 
-Give your coding AI (for example Claude Code) this repository and say:
+On a computer with Node.js 22 or newer, in this folder, run `node scripts/install.mjs`. It puts the room online and prints its address and setup code. You need a Cloudflare account (the $5 a month Workers Paid plan is recommended; see "Free plan or paid plan" in SETUP.md).
+
+Or give your coding AI (for example Claude Code) this repository and say:
 
 > Read SETUP.md in this repository and set up the room on my Cloudflare account. Ask me before each step that changes my account.
 
-Or follow SETUP.md yourself. The required part has four short steps. You need a Cloudflare account (the $5 a month Workers Paid plan is recommended; see "Free plan or paid plan" in SETUP.md). Every setting and secret is one you make yourself, and SETUP.md explains each one.
+SETUP.md also has the steps by hand, and explains every setting and secret.
 
 ## After it's installed
 
@@ -27,7 +29,7 @@ Open the room's address. The first screen asks for the setup code, your name and
 
 ## Before you share a copy or push a change
 
-Run the privacy scan. It checks every file for email addresses, phone numbers, keys, private names, and code left over from the original owner's main-agent wake feature, which was taken out of this copy (the full list is at the top of scripts/privacy-scan.py). It says PASS or lists what it found. It runs only when you run it; nothing runs it for you:
+Run the privacy scan. It checks every file for email addresses, phone numbers, keys, private names and leftovers of a removed feature (the full list is at the top of scripts/privacy-scan.py), and says PASS or lists what it found. Nothing runs it for you:
 
 ```
 python3 scripts/privacy-scan.py
