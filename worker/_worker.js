@@ -5357,10 +5357,17 @@ function extrasManifest(t) {
 }
 __name(extrasManifest, "extrasManifest");
 async function extrasStatic(req, res, h, path) {
+  // 11-27-2026: the stored file has its own ETag; ours changes with the share additions, so a phone that saved the
+  // old manifest gets the new one (the stored ETag alone made Cloudflare answer 304 and the phone kept the old copy).
+  const base = String(res.headers.get("etag") || "").replace(/^W\//, "").replace(/"/g, "");
+  const tag = 'W/"sh1-' + base + '"';
+  ["etag", "content-length", "content-encoding", "last-modified"].forEach((x) => h.delete(x));
+  h.set("ETag", tag);
+  if (path === "/manifest.webmanifest") h.set("content-type", "application/manifest+json; charset=utf-8");
+  const inm = String(req.headers.get("if-none-match") || "");
+  if (base && inm && inm.split(",").map((x) => x.trim()).includes(tag)) { try { await res.body?.cancel(); } catch (e) { } return new Response(null, { status: 304, headers: h }); }
   const t = await res.text();
   const out = path === "/manifest.webmanifest" ? extrasManifest(t) : t + "\n" + SHARE_SW_JS;
-  ["etag", "content-length", "content-encoding", "last-modified"].forEach((x) => h.delete(x));
-  if (path === "/manifest.webmanifest") h.set("content-type", "application/manifest+json; charset=utf-8");
   return new Response(out, { status: 200, headers: h });
 }
 __name(extrasStatic, "extrasStatic");
@@ -7012,7 +7019,7 @@ var worker = {
       const VENDOR = /^\/vendor\/pdfjs\/[A-Za-z0-9_.\-]+(?:\/[A-Za-z0-9_.\-]+)?$/.test(path) && !path.includes("..");
       if (path === "/share-target") return Response.redirect(origin + "/?share=missing", 303); // ADDED 11-27-2026: a share that arrives before the app's service worker is set up
       if (method === "GET" && (STATIC.has(path) || VENDOR)) {
-        const res = await env.ASSETS.fetch(new Request(`${origin}${path === "/" ? "/index.html" : path}`, { headers: path === "/app.js" ? allRoomsAssetHeaders(req.headers) : req.headers }));
+        const res = await env.ASSETS.fetch(new Request(`${origin}${path === "/" ? "/index.html" : path}`, { headers: (path === "/app.js" || path === "/manifest.webmanifest" || path === "/sw.js") ? allRoomsAssetHeaders(req.headers) : req.headers }));
         const h = new Headers(res.headers);
         h.set("Content-Security-Policy", "default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; frame-src blob: https://*.onkernel.com:8443 https://*.kernel.sh:8443; script-src 'self'; style-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
         if (VENDOR) {
