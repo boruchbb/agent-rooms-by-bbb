@@ -3892,7 +3892,7 @@ CREATE TABLE IF NOT EXISTS imports (id TEXT PRIMARY KEY, source TEXT, created_by
 `;
 var EXTRA_INDEXES = ["CREATE INDEX IF NOT EXISTS wake_log_msg ON wake_log(message_id)", "CREATE INDEX IF NOT EXISTS messages_import ON messages(import_id)"];
 var EXTRA_COLUMNS = { messages: { transcript: "TEXT", import_id: "TEXT", orig_author: "TEXT" } };
-var BUILD = "2026-11-22-multi-admin";
+var BUILD = "agent-rooms-2026-11-27.3";
 function clip6(s, n) {
   s = String(s == null ? "" : s);
   return s.length > n ? s.slice(0, n - 1) + "\u2026" : s;
@@ -4474,7 +4474,7 @@ async function saveRoomTz(env, z) {
   await setSetting(env, "room_place", ROOM_PLACE);
 }
 var ROOM_NAME = "Agent Rooms";
-var ROOM_VERSION = "2026-11-27.2";
+var ROOM_VERSION = "2026-11-27.3";
 // Agent Rooms: update notices. The room tells its owner when a newer version is out; nothing installs by itself.
 // The check is off until the owner saves an address in Admin > Owner tools (or UPDATE_CHECK_URL is set in
 // wrangler.toml). The address must be https and answer with a small JSON file: {"version":"2026-12-15","notes":"...","how":"https://..."}.

@@ -1,0 +1,45 @@
+name = "agent-rooms"
+main = "worker/_worker.js"
+compatibility_date = "2026-08-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+[assets]
+directory = "site"
+binding = "ASSETS"
+run_worker_first = true
+html_handling = "auto-trailing-slash"
+not_found_handling = "404-page"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "agent-room"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "agent-room-files"
+
+# [images]
+# binding = "IMAGES"
+
+# [ai]
+# binding = "AI"
+
+# Once a minute: send waiting wake emails, retry voice notes, flag late tasks, post the digest on time.
+[triggers]
+crons = []
+
+[version_metadata]
+binding = "CF_VERSION_METADATA"
+
+[vars]
+# Optional. Leave it empty: the room saves its own address the first time someone opens it.
+# Set it only if the room has more than one address and you want one used in links.
+ROOM_URL = ""
+# Optional. Where the room checks for a newer version (an https address of a version.json file). Empty = off.
+# The owner can also set or change it in Admin, Owner tools.
+UPDATE_CHECK_URL = ""
+# Secrets are never written here. Set them with: wrangler secret put NAME
+# Needed: SETUP_CODE. Optional: GMAIL_USER, GMAIL_APP_PASSWORD, VAPID_PUBLIC_KEY, VAPID_PRIVATE_JWK,
+# KERNEL_API_KEY, HOSTED_OPENAI_KEY, WAKE_TOKEN_<NAME>. SETUP.md says what each one does.
