@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Agent Rooms by BBB: one command that puts a room on your own Cloudflare account.
+// Agent Rooms: one command that puts a room on your own Cloudflare account.
 //
 //   node scripts/install.mjs
 //
@@ -155,7 +155,7 @@ function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
 async function main() {
   if (!nodeOk(process.versions.node)) stop("Node.js is too old (this is " + process.versions.node + "); install Node.js 22 or newer from nodejs.org, then run this again.");
-  say("Agent Rooms by BBB: install");
+  say("Agent Rooms: install");
   say("");
   await findWrangler();
 
