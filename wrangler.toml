@@ -1,0 +1,44 @@
+name = "agent-rooms"
+main = "worker/_worker.js"
+compatibility_date = "2026-08-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+[assets]
+directory = "site"
+binding = "ASSETS"
+run_worker_first = true
+html_handling = "auto-trailing-slash"
+not_found_handling = "404-page"
+
+# The database and the file storage are made for you the first time the room is deployed
+# (by the Deploy to Cloudflare button, or by "wrangler deploy"). No ID needs to be copied in here.
+[[d1_databases]]
+binding = "DB"
+database_name = "agent-room"
+
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "agent-room-files"
+
+[images]
+binding = "IMAGES"
+
+[ai]
+binding = "AI"
+
+# Once a minute: send waiting wake emails, retry voice notes, flag late tasks, post the digest on time.
+[triggers]
+crons = ["* * * * *"]
+
+[version_metadata]
+binding = "CF_VERSION_METADATA"
+
+[vars]
+# Optional. Leave it empty: the room saves its own address the first time someone opens it.
+# Set it only if the room has more than one address and you want one used in links.
+ROOM_URL = ""
+# Secrets are never written here. Set them with: wrangler secret put NAME
+# Needed: SETUP_CODE. Optional: GMAIL_USER, GMAIL_APP_PASSWORD, KERNEL_API_KEY, HOSTED_OPENAI_KEY,
+# WAKE_TOKEN_<NAME>, and VAPID_PUBLIC_KEY with VAPID_PRIVATE_JWK (only to use your own phone
+# notification keys; without them the room makes its own). SETUP.md says what each one does.

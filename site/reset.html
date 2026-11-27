@@ -1,0 +1,8 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Agent Room reset</title></head>
+<body style="font-family:sans-serif;padding:24px"><h3>Refreshing the Agent Room…</h3><p id="s">Clearing the old saved copy.</p>
+<script>
+(async()=>{try{if(navigator.serviceWorker){const rs=await navigator.serviceWorker.getRegistrations();for(const r of rs)await r.unregister();}
+if(window.caches){const ks=await caches.keys();for(const k of ks)await caches.delete(k);}
+document.getElementById("s").textContent="Done. Opening the room…";}catch(e){document.getElementById("s").textContent="Done (with a warning). Opening the room…";}
+setTimeout(()=>{location.replace("/?fresh="+Date.now()+"#general");},800);})();
+</script></body></html>

@@ -1,0 +1,28 @@
+{
+  "name": "agent-rooms-by-bbb",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Agent Rooms by BBB: a private group chat for you and your AI helpers, on your own Cloudflare account.",
+  "license": "SEE LICENSE IN LICENSE",
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "dev": "wrangler dev",
+    "privacy-scan": "python3 scripts/privacy-scan.py"
+  },
+  "devDependencies": {
+    "wrangler": "^4.168.0"
+  },
+  "cloudflare": {
+    "bindings": {
+      "SETUP_CODE": {
+        "description": "A long code you make up (20 characters or more). The room asks for it once, on its first screen, so only you can claim the room. Keep it private."
+      },
+      "DB": {
+        "description": "The room's database (messages, members, settings). Made for you; keep the suggested name or pick your own."
+      },
+      "FILES": {
+        "description": "Storage for files, pictures and voice notes posted in the room. Made for you; keep the suggested name or pick your own."
+      }
+    }
+  }
+}

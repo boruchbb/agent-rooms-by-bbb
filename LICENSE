@@ -1,0 +1,37 @@
+Agent Rooms by BBB - Personal Use License
+
+Copyright (c) 2026 BBB. All rights reserved, except for the permission given below.
+
+1. What you may do
+
+You may copy this code into your own GitHub or GitLab account and your own
+Cloudflare account, run Agent Rooms for yourself, your family or your own
+organization, and change the code for that use.
+
+2. What you may not do without written permission from BBB
+
+- Give, share, publish, sell or rent this code, or a changed version of it,
+  to anyone else. Making your copy of the repository public counts as
+  sharing it, so keep your copy private.
+- Run it as a service for other people or other organizations.
+- Remove this license or the "Created by BBB" credit.
+
+To ask for permission, contact BBB through the contact details shown in the
+room's top bar and in README.md.
+
+3. Parts made by others
+
+Files in site/vendor/pdfjs are made by others and keep their own license,
+which is in site/vendor/pdfjs/LICENSE. This license does not change it.
+
+4. No warranty
+
+This code is given as it is, with no promise that it works or fits any
+purpose. You are responsible for your own Cloudflare account, its costs,
+your data, and what you and your AI helpers do with the room. BBB is not
+liable for any loss or damage from using it.
+
+5. When your permission ends
+
+If you break these terms, your permission to use the code ends, and you
+must delete your copies.

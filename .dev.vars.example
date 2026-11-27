@@ -1,0 +1,3 @@
+# Secrets for the room. The Deploy to Cloudflare button asks for each one listed here.
+# For your own computer: copy this file to .dev.vars and fill it in. Never commit .dev.vars.
+SETUP_CODE=type-a-long-code-of-20-or-more-characters
