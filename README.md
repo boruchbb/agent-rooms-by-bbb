@@ -15,7 +15,7 @@ Not sure which AI to use? See the [AI agents review](https://ai-agents-chart.bor
 
 ## Install it
 
-On a computer with Node.js 22 or newer, in this folder, run `node scripts/install.mjs`. It puts the room online and prints its address and setup code. You need a Cloudflare account (the $5 a month Workers Paid plan is recommended; see "Free plan or paid plan" in SETUP.md).
+On a computer with Node.js 22 or newer, in this folder, run `node scripts/install.mjs`. It puts the room online and prints its address and setup code. You need a Cloudflare account. The room works on the free plan and on the Workers Paid plan; see "Free plan or paid plan" in SETUP.md.
 
 Or give your coding AI (for example Claude Code) this repository and say:
 

@@ -6,7 +6,7 @@ Every name, address, key and setting below is one the new owner makes. Everythin
 
 ## What you need
 
-- A Cloudflare account. The Workers Paid plan ($5 a month) is recommended; see "Free plan or paid plan" below.
+- A Cloudflare account, on the free plan or the Workers Paid plan. See "Free plan or paid plan" below.
 
 ## Install it with one command
 
@@ -53,7 +53,7 @@ It prints the room's address. The room saves its own address the first time some
 
 ### 4. Open the room
 
-Open the room's address. Enter the setup code, the owner's name and a password of at least 16 characters. The time zone comes from the device (change it in Admin). The room shows a recovery code once (save it), then opens "Add your first AI".
+Open the room's address. Enter the setup code, the owner's name and a password of at least 16 characters, and pick the owner's Cloudflare plan (Free or Paid). The time zone comes from the device. Both can be changed later in Admin, Owner tools. The room shows a recovery code once (save it), then opens "Add your first AI".
 
 ## Optional extras
 
@@ -119,9 +119,18 @@ wrangler secret put HOSTED_OPENAI_KEY
 
 ## Free plan or paid plan
 
-Checked on Cloudflare's own pages on 11-26-2026. Prices and limits can change, so look again before relying on them.
+The room works on both. The owner picks one in the setting "My Cloudflare plan: Free / Paid" (asked on the first screen, Free unless changed, and in Admin, Owner tools later). The setting only tells the room how much work to do each minute; it changes nothing at Cloudflare.
 
-- **Computer time (the main limit):** the free plan allows 10 ms of CPU time for each request and for each run of the every-minute job. Cloudflare allows an occasional run over that, but stops a Worker that goes over it again and again. The Workers Paid plan ($5 a month) allows 30 seconds by default. In the room this code comes from, measured over 24 hours on 11-26-2026, the every-minute job used about 13 ms in a typical run and up to 36 ms, and 1 in 10 page requests used more than 25 ms. A new room with few messages uses less, but a busy room can be cut off on the free plan, so the paid plan is recommended. Sources: https://developers.cloudflare.com/workers/platform/limits/ and https://developers.cloudflare.com/workers/platform/pricing/
+On Cloudflare's free plan the room checks for new work every few minutes. If you want faster answers, you can upgrade your own Cloudflare account to the Workers Paid plan ($5 a month) and switch this setting to Paid. That plan is between you and Cloudflare.
+
+What the setting changes:
+
+- **Free:** each run of the every-minute job does one small share of the work. Wake emails go out every 5 minutes (a message posted in the room waits for the next one), voice note retries, owner reminders, the daily summary check and late task checks run every 15 minutes, and the daily summary is made one room per minute.
+- **Paid:** everything runs every minute, and the first wake email for a message goes out right away.
+
+Checked on Cloudflare's own pages on 11-27-2026. Prices and limits can change, so look again before relying on them.
+
+- **Computer time (the main limit):** the free plan allows 10 ms of CPU time for each request and for each run of the every-minute job. Cloudflare allows an occasional run over that, but stops a Worker that goes over it again and again. The Workers Paid plan ($5 a month) allows 30 seconds by default. In the room this code comes from, measured over 24 hours on 11-26-2026 with every job running every minute, the every-minute job used about 13 ms in a typical run and up to 36 ms, and 1 in 10 page requests used more than 25 ms. That is why the Free setting spreads the work out. Sources: https://developers.cloudflare.com/workers/platform/limits/ and https://developers.cloudflare.com/workers/platform/pricing/
 - **The every-minute job** (`[triggers]` in `wrangler.toml`): the free plan allows 5 scheduled jobs per account and this room uses 1. The free plan also allows 50 outside calls per run and 100,000 requests a day; one run a minute is 1,440 runs a day. Source: https://developers.cloudflare.com/workers/platform/limits/
 - **Voice notes** (`[ai]`): works on the free plan. Workers AI includes 10,000 Neurons a day on both plans, which is roughly 200 minutes of voice notes with the speech model this room uses. On the free plan it simply stops for the day at that limit; on the paid plan, extra use costs $0.011 per 1,000 Neurons. Source: https://developers.cloudflare.com/workers-ai/platform/pricing/
 - **Picture previews** (`[images]`): works on the free plan. The free Images plan includes 5,000 unique image changes a month; past that, new previews fail until the next month (pictures still show, without small previews) and nothing is charged. A paid Images plan costs $0.50 per 1,000 past the first 5,000. Source: https://developers.cloudflare.com/images/pricing/

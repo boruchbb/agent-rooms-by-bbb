@@ -3261,6 +3261,43 @@ const mk = (t, cls, txt) => { const e = document.createElement(t); if (cls) e.cl
 const FLAG = "arFirstAgent";
 function deviceTz() { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) { return ""; } }
 function token() { try { return localStorage.getItem("roomToken") || sessionStorage.getItem("roomToken") || ""; } catch (e) { return ""; } }
+// My Cloudflare plan: Free or Paid (one owner setting, asked at setup, changed in Admin, Owner tools)
+const PLAN_HINT = "On Cloudflare's free plan the room checks for new work every few minutes. If you want faster answers, you can upgrade your own Cloudflare account to the Workers Paid plan ($5 a month) and switch this setting to Paid. That plan is between you and Cloudflare.";
+function planPicker(cur) {
+  const fs = mk("fieldset", "stack"); fs.style.cssText = "border:0;padding:0;margin:0";
+  const lg = mk("legend", null, "My Cloudflare plan"); fs.append(lg);
+  const row = mk("div", "row");
+  const pick = {};
+  for (const [v, t] of [["free", "Free"], ["paid", "Paid"]]) {
+    const l = mk("label", "check"); l.style.cssText = "display:flex;flex-direction:row;align-items:center;gap:6px";
+    const r = mk("input"); r.type = "radio"; r.name = "cfPlan"; r.value = v; r.checked = v === (cur || "free"); r.style.width = "auto";
+    l.append(r, document.createTextNode(" " + t)); row.append(l); pick[v] = r;
+  }
+  fs.append(row, mk("small", "muted", PLAN_HINT));
+  return [fs, () => (pick.paid.checked ? "paid" : "free")];
+}
+async function planBox() {
+  const tools = document.getElementById("ownerTools"); if (!tools || document.getElementById("planForm")) return;
+  const t = token(); if (!t) return;
+  let cur = "free";
+  try { const r = await fetch("/settings/plan", { headers: { "x-room-token": t }, cache: "no-store" }); const j = await r.json(); if (!r.ok || !j.ok) return; cur = j.plan; } catch (e) { return; }
+  if (document.getElementById("planForm")) return;
+  const f = mk("form", "stack"); f.id = "planForm";
+  const [fs, val] = planPicker(cur);
+  const save = mk("button", "secondary", "Save plan"); save.type = "submit";
+  const out = mk("small", "muted"); out.setAttribute("role", "status");
+  f.append(fs, save, out); tools.append(f);
+  f.onsubmit = async (e) => {
+    e.preventDefault(); out.textContent = ""; save.disabled = true;
+    try {
+      const r = await fetch("/settings/plan", { method: "POST", headers: { "x-room-token": token(), "content-type": "application/json" }, body: JSON.stringify({ plan: val() }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.ok) throw new Error(j.error || ("error " + r.status));
+      out.textContent = "Saved: " + (j.plan === "paid" ? "Paid" : "Free") + ".";
+    } catch (x) { out.textContent = x.message; }
+    save.disabled = false;
+  };
+}
 // Admin: the room's time zone (one owner setting)
 async function tzBox() {
   const tools = document.getElementById("ownerTools"); if (!tools || document.getElementById("tzForm")) return;
@@ -3317,16 +3354,17 @@ function form(card, st) {
   const [l4, pin2] = field("Type the password again", "password");
   const zone = deviceTz();
   const tzNote = mk("p", "hint", "Time zone: " + (zone || "UTC") + " (taken from this device). You can change it later in Admin.");
+  const [planSet, planVal] = planPicker("free");
   name.maxLength = 40; name.autocomplete = "name"; pin.autocomplete = "new-password"; pin2.autocomplete = "new-password";
   const msg = mk("p", "err"); msg.setAttribute("role", "alert");
   const go = mk("button", "primary", "Make me the owner"); go.type = "submit";
-  f.append(l1, l2, l3, l4, tzNote, msg, go); card.append(f);
+  f.append(l1, l2, l3, l4, tzNote, planSet, msg, go); card.append(f);
   f.onsubmit = async (e) => {
     e.preventDefault(); msg.textContent = "";
     if (pin.value !== pin2.value) { msg.textContent = "The two passwords are not the same."; return; }
     go.disabled = true; go.textContent = "Setting up…";
     try {
-      const r = await fetch("/setup", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: code.value, owner_name: name.value.trim(), pin: pin.value, time_zone: zone }) });
+      const r = await fetch("/setup", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: code.value, owner_name: name.value.trim(), pin: pin.value, time_zone: zone, cf_plan: planVal() }) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok || !j.ok) throw new Error(j.error || ("error " + r.status));
       try { localStorage.setItem("roomToken", j.token); sessionStorage.removeItem("roomToken"); sessionStorage.setItem(FLAG, "1"); } catch (x) { }
@@ -3371,7 +3409,7 @@ function afterSetup() {
 function boot() {
   run(); afterSetup();
   const adm = document.getElementById("admin");
-  if (adm) new MutationObserver(() => { if (adm.open) tzBox(); }).observe(adm, { attributes: true, attributeFilter: ["open"] });
+  if (adm) new MutationObserver(() => { if (adm.open) { tzBox(); planBox(); } }).observe(adm, { attributes: true, attributeFilter: ["open"] });
 }
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot); else boot();
 })();

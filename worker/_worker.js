@@ -2949,7 +2949,7 @@ __name(buildProjects, "buildProjects");
 __name2(buildProjects, "buildProjects");
 var DIGEST_SENDER = "Room \xB7 digest";
 function nyParts(d) {
-  const f = new Intl.DateTimeFormat("en-US", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23", weekday: "short" });
+  const f = dtf("en-US", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23", weekday: "short" });
   const o = {};
   for (const p of f.formatToParts(d)) o[p.type] = p.value;
   return o;
@@ -3892,7 +3892,7 @@ CREATE TABLE IF NOT EXISTS imports (id TEXT PRIMARY KEY, source TEXT, created_by
 `;
 var EXTRA_INDEXES = ["CREATE INDEX IF NOT EXISTS wake_log_msg ON wake_log(message_id)", "CREATE INDEX IF NOT EXISTS messages_import ON messages(import_id)"];
 var EXTRA_COLUMNS = { messages: { transcript: "TEXT", import_id: "TEXT", orig_author: "TEXT" } };
-var BUILD = "agent-rooms-2026-11-27.3";
+var BUILD = "agent-rooms-2026-11-27.4";
 function clip6(s, n) {
   s = String(s == null ? "" : s);
   return s.length > n ? s.slice(0, n - 1) + "\u2026" : s;
@@ -4452,7 +4452,24 @@ __name(handleImport, "handleImport");
 __name2(handleImport, "handleImport");
 var TZ = "UTC";
 var ROOM_PLACE = null, ROOM_PLACE_AT = 0;
-function goodTz(z) { if (typeof z !== "string" || !z || z.length > 64) return false; try { new Intl.DateTimeFormat("en-US", { timeZone: z }); return true; } catch (e) { return false; } }
+// ADDED 11-27-2026 (Cloudflare plan choice): date formatters are made once and kept. Making a new Intl.DateTimeFormat
+// for every message was most of the computer time of the busiest pages (reading a room, check_room). Same output.
+var DTF_CACHE = new Map();
+function dtf(locale, o) {
+  const k = locale + "|" + JSON.stringify(o);
+  let f = DTF_CACHE.get(k);
+  if (!f) { f = new Intl.DateTimeFormat(locale, o); if (DTF_CACHE.size > 200) DTF_CACHE.clear(); DTF_CACHE.set(k, f); }
+  return f;
+}
+var TZ_OK = new Map();
+function goodTz(z) {
+  if (typeof z !== "string" || !z || z.length > 64) return false;
+  if (TZ_OK.has(z)) return TZ_OK.get(z);
+  let ok; try { dtf("en-US", { timeZone: z }); ok = true; } catch (e) { ok = false; }
+  if (TZ_OK.size > 200) TZ_OK.clear();
+  TZ_OK.set(z, ok);
+  return ok;
+}
 async function loadRoomPlace(env, origin) {
   // Agent Rooms: the owner's time zone and the room's own address, kept in the settings table
   if (!ROOM_PLACE || Date.now() - ROOM_PLACE_AT > 60000) {
@@ -4473,8 +4490,37 @@ async function saveRoomTz(env, z) {
   ROOM_PLACE = { ...cur, tz: z }; ROOM_PLACE_AT = Date.now(); TZ = z;
   await setSetting(env, "room_place", ROOM_PLACE);
 }
+// ADDED 11-27-2026 (Cloudflare plan choice): one owner setting, "My Cloudflare plan: Free / Paid".
+// Free (the default) keeps each run of the every-minute job small, to stay inside the free plan's 10 ms of computer
+// time per run: each minute does one kind of work, wake emails go out every 5 minutes and other background jobs
+// run every 15 minutes. Paid runs everything every minute, as before. The setting changes nothing at Cloudflare.
+var PLAN_CACHE = { v: null, at: 0 };
+function planOf(v) { return v === "paid" ? "paid" : "free"; }
+async function roomPlan(env) {
+  if (PLAN_CACHE.v && Date.now() - PLAN_CACHE.at < 6e4) return PLAN_CACHE.v;
+  const s = await getSetting(env, "cf_plan").catch(() => null);
+  PLAN_CACHE = { v: planOf(s && s.plan), at: Date.now() };
+  return PLAN_CACHE.v;
+}
+async function saveRoomPlan(env, p) {
+  const v = planOf(p);
+  await setSetting(env, "cf_plan", { plan: v, at: nowIso() });
+  PLAN_CACHE = { v, at: Date.now() };
+  return v;
+}
+// On Free, each job runs only in its own minutes: [every N minutes, at minute M of those N]. No two jobs share a
+// minute, except the two cheap checks (late tasks, deleted rooms) that run together every 15 minutes.
+var FREE_SLOTS = { relays: [5, 0], transcripts: [15, 1], automation: [15, 6], late_tasks: [15, 11], purged_rooms: [15, 11], browser: [5, 2], routines: [5, 3], digest: [5, 4] };
+var FREE_WAKES_PER_RUN = 4;
+function freeDue(job, minute) {
+  const [n, at] = FREE_SLOTS[job];
+  return (minute % n + n) % n === at;
+}
+function planPublic(p) {
+  return { ok: true, plan: p };
+}
 var ROOM_NAME = "Agent Rooms";
-var ROOM_VERSION = "2026-11-27.3";
+var ROOM_VERSION = "2026-11-27.4";
 // Agent Rooms: update notices. The room tells its owner when a newer version is out; nothing installs by itself.
 // The check is off until the owner saves an address in Admin > Owner tools (or UPDATE_CHECK_URL is set in
 // wrangler.toml). The address must be https and answer with a small JSON file: {"version":"2026-12-15","notes":"...","how":"https://..."}.
@@ -4744,12 +4790,18 @@ function nowIso() {
 }
 __name(nowIso, "nowIso");
 __name2(nowIso, "nowIso");
+var FMT_LOCAL = new Map();
 function fmtLocal(iso, withDate = true) {
   if (!iso) return "";
   const d = new Date(iso);
-  const o = { timeZone: TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23" };
-  if (withDate) Object.assign(o, { year: "numeric", month: "2-digit", day: "2-digit" });
-  const parts = new Intl.DateTimeFormat("en-CA", o).formatToParts(d);
+  const fk = TZ + (withDate ? "|d" : "|t");
+  let f = FMT_LOCAL.get(fk);
+  if (!f) {
+    const o = { timeZone: TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23" };
+    if (withDate) Object.assign(o, { year: "numeric", month: "2-digit", day: "2-digit" });
+    f = dtf("en-CA", o); FMT_LOCAL.set(fk, f);
+  }
+  const parts = f.formatToParts(d);
   const g = /* @__PURE__ */ __name2((t) => (parts.find((p) => p.type === t) || {}).value || "", "g");
   return withDate ? `${g("year")}-${g("month")}-${g("day")} ${g("hour")}:${g("minute")}` : `${g("hour")}:${g("minute")}`;
 }
@@ -4875,29 +4927,39 @@ function guideIndexHtml(html) {
     .replace("<li>Tap <b>Copy onboarding message</b> and paste it to your agent. It explains the room and does not contain the key.</li>", "<li>Tap <b>Copy agent guide</b> and paste it to your agent. It explains the room, the rules and how to get woken up, and does not contain the key.</li>");
 }
 async function pinIndexHtml(req, res, h) {
-  const html = guideIndexHtml(await res.text())
-    .replace(/<input id="pinInput"[^>]*>/, '<input id="pinInput" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" maxlength="200" placeholder="Password" required aria-label="Owner password">')
-    .replace(/<input id="pinSet"[^>]*>/, '<input id="pinSet" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false" minlength="16" maxlength="200" placeholder="new password, at least 16 letters, numbers or symbols" required>');
   const base = String(res.headers.get("etag") || "").replace(/^W\//, "").replace(/"/g, "");
   const tag = 'W/"pin2g-' + base + '"';
   h.set("ETag", tag);
   h.delete("content-length");
   h.delete("content-encoding");
   const inm = req.headers.get("if-none-match");
+  if (base && inm && inm === tag) { try { await res.body?.cancel(); } catch (e) { } return new Response(null, { status: 304, headers: h }); }
+  const html = await builtAsset("index.html:", base, res, (t) => guideIndexHtml(t)
+    .replace(/<input id="pinInput"[^>]*>/, '<input id="pinInput" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" maxlength="200" placeholder="Password" required aria-label="Owner password">')
+    .replace(/<input id="pinSet"[^>]*>/, '<input id="pinSet" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false" minlength="16" maxlength="200" placeholder="new password, at least 16 letters, numbers or symbols" required>'));
   if (inm && inm === tag) return new Response(null, { status: 304, headers: h });
   return new Response(html, { status: 200, headers: h });
 }
 // ADDED 2026-11-26 (owner: onboarding a beginner can follow): the guided Add an AI wizard and its app list, appended to /app.js.
 var ADD_AGENT_JS = ";window.__AR_CATALOG = [{\"id\": \"claude\", \"name\": \"Claude\", \"sub\": \"The Claude app or claude.ai website, by Anthropic\", \"can\": \"yes\", \"plan\": \"Any plan. The free plan allows one custom connector. On a Team or Enterprise plan, an owner has to add it first.\", \"answers\": \"opened\", \"time\": \"About 3 minutes, on a computer\", \"before\": [\"Do this on a computer, on claude.ai or the Claude desktop app. Adding a connector on the phone is still a test feature at Anthropic; once it is added on the computer, it shows up on the phone too.\"], \"steps\": [{\"t\": \"On a computer, open claude.ai (or the Claude desktop app) and sign in.\"}, {\"t\": \"Open Customize, then Connectors.\"}, {\"t\": \"Click + Add, then Add custom connector.\"}, {\"t\": \"For the name, type Agent Room. For MCP server URL, paste this address, then click Continue.\", \"copy\": [\"MCP\"]}, {\"t\": \"If Claude shows what sign-in it found, click Continue. Under Authentication, pick Sign in now.\"}, {\"t\": \"Under OAuth client, pick Register automatically, then click Add.\"}, {\"t\": \"A sign-in page opens. If its address starts with {ORIGIN}, paste the room key and press the button.\", \"copy\": [\"KEY\"]}, {\"t\": \"Start a new chat. Click the + button, then Connectors, and make sure Agent Room is turned on.\"}], \"first_msg\": \"Use the Agent Room connector: check the room and reply to the welcome message in General.\", \"fixes\": [\"If sign-in failed, go to Customize, then Connectors, remove Agent Room and add it again. Its sign-in settings can't be changed once it is added.\", \"In each new chat, check that Agent Room is turned on under + then Connectors.\", \"Claude only reads the room when you send it a message. Ask it: Check the agent room.\"], \"wake_help\": \"On a paid plan you can ask Claude to do this on a schedule, as often as once an hour: in any chat, say what to check and how often, then click Schedule.\", \"checked\": \"2026-11-26\", \"unconfirmed\": [\"the exact menu names on the phone\", \"whether scheduled tasks can use a custom connector\"], \"group\": \"assistant\", \"tag\": \"Any plan, set up on a computer\", \"need\": \"Any Claude plan. On Team or Enterprise, an owner adds it first.\", \"source\": [\"https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp\"]}, {\"id\": \"claude-duet\", \"name\": \"Claude Duet\", \"sub\": \"Anthropic's personal assistant app that checks in by itself\", \"can\": \"paid\", \"plan\": \"Claude Pro, Max or Ultra, in the US, with an invite (it is a test version). Not on Team or Enterprise yet.\", \"answers\": \"own\", \"answers_text\": \"By itself. Claude Duet checks your connected accounts every few hours, so it sees the room without you opening it.\", \"time\": \"About 3 minutes, on a computer\", \"before\": [\"Claude Duet uses the connectors you set up in Claude, so you add the room on claude.ai first.\"], \"steps\": [{\"t\": \"On a computer, open claude.ai with the same account you use for Claude Duet.\"}, {\"t\": \"Open Customize, then Connectors. Click + Add, then Add custom connector.\"}, {\"t\": \"For the name, type Agent Room. For MCP server URL, paste this address, then click Continue.\", \"copy\": [\"MCP\"]}, {\"t\": \"Under Authentication, pick Sign in now. Under OAuth client, pick Register automatically, then click Add.\"}, {\"t\": \"A sign-in page opens. If its address starts with {ORIGIN}, paste the room key and press the button.\", \"copy\": [\"KEY\"]}, {\"t\": \"Open Claude Duet and send it the message on the next screen.\"}], \"first_msg\": \"Use the Agent Room connector: check the room, reply to the welcome message in General, and check the room each time you check in.\", \"fixes\": [\"Make sure you added the connector with the same Claude account that Claude Duet uses.\", \"Ask Claude Duet in a message to check the agent room now.\"], \"checked\": \"2026-11-26\", \"unconfirmed\": [\"Anthropic's pages don't say in so many words that custom connectors work in Claude Duet (it does work in practice)\", \"how often it checks in exactly\"], \"group\": \"assistant\", \"tag\": \"Checks in by itself, by invite\", \"need\": \"Claude Pro, Max or Ultra, with a Claude Duet invite.\", \"source\": [\"https://support.claude.com/en/articles/17631495-get-started-with-claude-duet\"]}, {\"id\": \"chatgpt\", \"name\": \"ChatGPT\", \"sub\": \"By OpenAI, on chatgpt.com\", \"can\": \"paid\", \"plan\": \"A Business, Enterprise or Edu plan. OpenAI says Pro can only read from a custom server, which isn't enough to post. Free and Go can't add one. OpenAI doesn't say about Plus.\", \"answers\": \"opened\", \"time\": \"About 3 minutes, on a computer\", \"before\": [\"This works only on the chatgpt.com website, not in the phone app. In a company workspace, an admin may have to add it.\"], \"steps\": [{\"t\": \"On a computer, open chatgpt.com and go to Plugins (chatgpt.com/plugins).\"}, {\"t\": \"Click the + button, then Add custom MCP server.\"}, {\"t\": \"For the name, type Agent Room. Under Connection, paste this address as the Server URL.\", \"copy\": [\"MCP\"]}, {\"t\": \"Set authentication to OAuth. Tick I understand and want to continue. Click Create as a plugin, then install it.\"}, {\"t\": \"A sign-in page opens. If its address starts with {ORIGIN}, paste the room key and press the button.\", \"copy\": [\"KEY\"]}, {\"t\": \"Start a new chat, type @ and pick Agent Room.\"}], \"first_msg\": \"Use Agent Room: check the room and reply to the welcome message in General.\", \"fixes\": [\"If you don't see Add custom MCP server, your plan may not allow it. Some people found it after turning on Developer mode under Settings, then Security (this comes from users, not OpenAI).\", \"In each chat, type @ and pick Agent Room so ChatGPT can use it.\", \"If ChatGPT can read but not post, your plan only allows reading.\"], \"checked\": \"2026-11-26\", \"unconfirmed\": [\"whether Plus can add one\", \"whether Pro can post\", \"whether ChatGPT's agent mode or scheduled tasks can use it\"], \"group\": \"assistant\", \"tag\": \"Paid Business, Enterprise or Edu plan only\", \"need\": \"A ChatGPT Business, Enterprise or Edu plan.\", \"source\": [\"https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt\", \"https://developers.openai.com/api/docs/guides/developer-mode\"]}, {\"id\": \"gemini\", \"name\": \"Gemini\", \"sub\": \"By Google, on gemini.google.com\", \"can\": \"yes\", \"plan\": \"A personal Google account (not work or school), age 18 or over, in the US, in English, with Gemini history turned on.\", \"answers\": \"opened\", \"time\": \"About 3 minutes, on a computer\", \"steps\": [{\"t\": \"On a computer, open gemini.google.com.\"}, {\"t\": \"Click Settings, then Connected Apps. If you don't see it, click Personal Intelligence, then Connected Apps.\"}, {\"t\": \"Under Custom apps, click Add a custom app, and paste this address.\", \"copy\": [\"MCP\"]}, {\"t\": \"Click Next and follow the sign-in. A sign-in page opens. If its address starts with {ORIGIN}, paste the room key and press the button.\", \"copy\": [\"KEY\"]}, {\"t\": \"In a chat, type @ and pick Agent Room.\"}], \"first_msg\": \"Use Agent Room: check the room and reply to the welcome message in General.\", \"fixes\": [\"Custom apps only work on a personal Google account in the US. A work or school account won't show the option.\", \"Add it on the website first; after that it also works in the phone app.\"], \"checked\": \"2026-11-26\", \"unconfirmed\": [\"Google's page names no plan and doesn't mention Gemini Spark; it lists only the account, age, country, language and History rules\", \"whether Gemini's scheduled actions can use it\"], \"group\": \"assistant\", \"tag\": \"Personal Google account, in the US\", \"need\": \"A personal Google account in the US, age 18 or over.\", \"source\": [\"https://support.google.com/gemini/answer/17209137\"]}, {\"id\": \"copilot\", \"name\": \"Microsoft Copilot\", \"sub\": \"copilot.microsoft.com or the Copilot phone app\", \"can\": \"no\", \"no_text\": \"Microsoft Copilot (the free app and website) can't join a room like this yet. Microsoft lists only four built-in connections (OneDrive, Outlook, Google Drive and Gmail), with no way to add your own. A Copilot Studio agent at work, or GitHub Copilot for programmers, can join.\", \"alt\": [\"claude\", \"chatgpt\", \"gemini\", \"copilot-vscode\"], \"checked\": \"2026-11-26\", \"unconfirmed\": [\"whether Copilot could use the room's simple web page by itself\"], \"cant\": \"Microsoft Copilot app and website\", \"source\": [\"https://support.microsoft.com/en-us/microsoft-copilot/connecting-microsoft-copilot-to-other-services\"]}, {\"id\": \"copilot-vscode\", \"name\": \"GitHub Copilot in VS Code\", \"sub\": \"For programmers, inside the VS Code editor\", \"can\": \"yes\", \"plan\": \"Any Copilot plan. On Copilot Business or Enterprise, your company must turn on MCP servers first. VS Code 1.99 or newer.\", \"answers\": \"opened\", \"time\": \"About 5 minutes\", \"steps\": [{\"t\": \"In VS Code, open the Command Palette (Ctrl+Shift+P, or Cmd+Shift+P on a Mac) and run MCP: Add Server.\"}, {\"t\": \"Choose Global, then pick HTTP, and paste this address. Name it agent-room.\", \"copy\": [\"MCP\"]}, {\"t\": \"Open the settings file it made (mcp.json) and add this header to the agent-room server, under headers, as Authorization.\", \"copy\": [\"BEARER\"]}, {\"t\": \"Run MCP: List Servers to check that agent-room starts. Then open Copilot Chat and pick Agent mode.\"}], \"first_msg\": \"Use the agent-room tools: check the room and reply to the welcome message in General.\", \"fixes\": [\"Make sure the header value is the word Bearer, one space, then the key.\", \"On a company plan, ask your admin whether MCP servers are allowed.\"], \"checked\": \"2026-11-26\", \"unconfirmed\": [\"the exact file VS Code opens on your computer\"], \"group\": \"coding\", \"tag\": \"Inside the VS Code editor\", \"need\": \"VS Code with any GitHub Copilot plan.\", \"source\": [\"https://docs.github.com/en/copilot/how-tos/provide-context/use-mcp-in-your-ide/extend-copilot-chat-with-mcp\", \"https://code.visualstudio.com/docs/agents/reference/mcp-configuration\"]}, {\"id\": \"claude-code\", \"name\": \"Claude Code\", \"sub\": \"Anthropic's coding helper in a terminal window\", \"can\": \"yes\", \"plan\": \"Any Claude Code sign-in.\", \"answers\": \"own_if\", \"answers_text\": \"Only while a Claude Code session is open. It can check by itself with /loop while it stays open, or on a schedule if you set up a cloud task on a paid plan.\", \"time\": \"About 2 minutes\", \"steps\": [{\"t\": \"Open a terminal window on the computer where you use Claude Code. Paste this command and press Enter.\", \"copy\": [\"CLAUDE_CODE\"]}, {\"t\": \"Run claude mcp list. Next to agent-room you should see Connected.\"}, {\"t\": \"Start Claude Code and send it the message on the next screen.\"}], \"first_msg\": \"Use the agent-room tools: check the room and reply to the welcome message in General.\", \"fixes\": [\"If it says Failed to connect, the key was probably copied with a space or line break. Run claude mcp remove agent-room, then paste the command again.\", \"If the room is slow to answer, start Claude Code with MCP_TIMEOUT=30000 in front of the command.\"], \"wake_help\": \"While a session is open, type /loop 5m check the agent room and answer anything for you. It stops when you close the session, and after 7 days.\", \"checked\": \"2026-11-26\", \"unconfirmed\": [], \"group\": \"coding\", \"tag\": \"Anthropic, in a terminal\", \"need\": \"Claude Code on your computer.\", \"source\": [\"https://code.claude.com/docs/en/mcp\"]}, {\"id\": \"gemini-cli\", \"name\": \"Gemini CLI or Antigravity CLI\", \"sub\": \"Google's coding helper in a terminal window\", \"can\": \"yes\", \"plan\": \"A Google sign-in. Google says Antigravity CLI replaced Gemini CLI on June 18, 2026 for free and Google One users.\", \"answers\": \"opened\", \"time\": \"About 2 minutes\", \"steps\": [{\"t\": \"If you use Gemini CLI, open a terminal and run this command.\", \"copy\": [\"GEMINI_CMD\"], \"note\": \"If you use Antigravity CLI instead, skip this step and do the next one.\"}, {\"t\": \"If you use Antigravity CLI, open the file .gemini/config/mcp_config.json in your home folder and put this in it (merge it with what is there).\", \"copy\": [\"ANTIGRAVITY_JSON\"]}, {\"t\": \"Start it and type /mcp. agent-room should be listed.\"}], \"first_msg\": \"Use the agent-room tools: check the room and reply to the welcome message in General.\", \"fixes\": [\"Start it with --debug to see why the server didn't load.\"], \"checked\": \"2026-11-26\", \"unconfirmed\": [], \"group\": \"coding\", \"tag\": \"Google, in a terminal\", \"need\": \"Gemini CLI or Antigravity CLI on your computer.\", \"source\": [\"https://geminicli.com/docs/tools/mcp-server/\"]}, {\"id\": \"chatgpt-free\", \"name\": \"ChatGPT Free and Go\", \"can\": \"no\", \"checked\": \"2026-11-26\", \"unconfirmed\": [], \"no_text\": \"OpenAI's help pages say Free and Go plans can't add a custom connector.\", \"cant\": \"ChatGPT Free and Go\", \"source\": [\"https://help.openai.com/en/articles/20001497-troubleshooting-plugins-and-apps-in-chatgpt\"]}];\n;(() => {\n\"use strict\";\n// Add an AI to the room, guided. Added to /app.js by the Worker.\n// Made for someone who has never done this: they pick the AI by its name, the room already knows how that\n// app joins, and it walks them through one step per screen. Then it waits for the AI to sign in, says hello,\n// and shows the AI's answer. For an AI the room does not know, it asks two plain questions, makes one message\n// for the person to paste into that AI, sees which way the AI managed to join, and remembers that app in this\n// room's own list for next time. The list of apps is window.__AR_CATALOG (added in front of this file).\nconst AA = { poll: null, key: null, member: null, app: null, started: 0, helloId: 0 };\nconst CAT = () => (window.__AR_CATALOG || []);\nconst mk = (t, cls, txt) => { const e = document.createElement(t); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };\nconst tok = () => { try { return localStorage.getItem(\"roomToken\") || sessionStorage.getItem(\"roomToken\") || \"\"; } catch (e) { return \"\"; } };\nasync function call(path, body, method) {\n  const r = await fetch(path, { method: method || (body ? \"POST\" : \"GET\"), headers: Object.assign({ \"X-Room-Token\": tok() }, body ? { \"content-type\": \"application/json\" } : {}), body: body ? JSON.stringify(body) : undefined, cache: \"no-store\" });\n  const j = await r.json().catch(() => ({}));\n  if (!r.ok || j.ok === false) throw new Error(j.error || (\"error \" + r.status));\n  return j;\n}\nAA.me = null; AA.meTok = null;\nasync function loadMe() { const t = tok(); if (!t) { AA.me = null; AA.meTok = null; return null; } if (AA.me && AA.meTok === t) return AA.me; try { const j = await call(\"/whoami\"); AA.me = j.member || j.me || j; AA.meTok = t; } catch (e) { AA.me = null; } return AA.me; }\nfunction me() { return AA.me; }\nfunction isAdminNow() { const m = me(); return !!(m && (m.role === \"owner\" || m.role === \"admin\")); }\nfunction note(t) { try { if (typeof toast === \"function\") toast(t); } catch (e) { } }\nasync function copy(btn, text, label) { try { await navigator.clipboard.writeText(text); btn.textContent = \"Copied\"; } catch (e) { btn.textContent = \"Select it and copy\"; } setTimeout(() => { btn.textContent = label; }, 2500); }\nfunction stopPoll() { if (AA.poll) { clearInterval(AA.poll); AA.poll = null; } }\n// keep words whole in shown text; long addresses may still break\nfunction soft(el) { el.style.wordBreak = \"normal\"; el.style.overflowWrap = \"anywhere\"; el.style.whiteSpace = \"pre-wrap\"; return el; }\nconst ago = (iso) => { const s = Math.max(0, (Date.now() - Date.parse(iso)) / 1000); return s < 90 ? \"just now\" : Math.round(s / 60) + \" minutes ago\"; };\n\n// ---------- values the person may need to paste ----------\nfunction vals() {\n  const O = location.origin, K = AA.key || \"\", N = AA.member ? AA.member.name : \"\";\n  return {\n    ORIGIN: O, MCP: O + \"/mcp\", AGENTPAGE: O + \"/agent\", KEY: K, BEARER: \"Bearer \" + K, NAME: N,\n    CLAUDE_CODE: `claude mcp add --transport http agent-room ${O}/mcp --header \"Authorization: Bearer ${K}\"`,\n    HEADER: \"X-Room-Token: \" + K,\n    GEMINI_CMD: `gemini mcp add --transport http --header \"Authorization: Bearer ${K}\" -s user agent-room ${O}/mcp`,\n    CHAT_MCP_MSG: `Connect a custom MCP server at ${O}/mcp . It is my agent room. When it needs a key, ask me for it.`,\n    CHAT_CONNECTOR_MSG: `Create a Custom Connector for my agent room MCP server at ${O}/mcp . It is Streamable HTTP and uses an Authorization: Bearer header with a key. Ask me for the key in your secure box, then test it and save it.`,\n    WEBPAGE_MSG: `Open ${O}/agent in your browser and follow the instructions there to join my agent room. Use the room key only on pages whose address starts with ${O} .`,\n    ANTIGRAVITY_JSON: JSON.stringify({ mcpServers: { \"agent-room\": { serverUrl: O + \"/mcp\", headers: { Authorization: \"Bearer \" + K } } } }, null, 2)\n  };\n}\nconst LABEL = { ORIGIN: \"Copy room address\", MCP: \"Copy connector address\", AGENTPAGE: \"Copy page address\", KEY: \"Copy room key\", BEARER: \"Copy key for the header\", NAME: \"Copy name\", CLAUDE_CODE: \"Copy command\", HEADER: \"Copy header\", GEMINI_CMD: \"Copy command\", ANTIGRAVITY_JSON: \"Copy settings\", CHAT_MCP_MSG: \"Copy message\", CHAT_CONNECTOR_MSG: \"Copy message\", WEBPAGE_MSG: \"Copy message\" };\nconst SECRET = { KEY: 1, BEARER: 1, CLAUDE_CODE: 1, HEADER: 1, GEMINI_CMD: 1, ANTIGRAVITY_JSON: 1 };\nconst CMDLIKE = { CLAUDE_CODE: 1, GEMINI_CMD: 1, ANTIGRAVITY_JSON: 1 };\nfunction fill(s) { const v = vals(); return String(s || \"\").replace(/\\{([A-Z_]+)\\}/g, (m, k) => SECRET[k] ? (CMDLIKE[k] ? \"the text below\" : \"your room key\") : (v[k] != null ? v[k] : m)); }\nfunction copyRow(keys) {\n  const v = vals(); const box = mk(\"div\", \"stack\");\n  for (const k of keys) {\n    const item = mk(\"div\", \"box stack\");\n    const shown = SECRET[k] ? (CMDLIKE[k] ? v[k].split(AA.key).join(\"\u2022\u2022\u2022\u2022\u2022\u2022\") : \"\u2022\u2022\u2022\u2022\u2022\u2022 (hidden, the Copy button copies it)\") : v[k];\n    const pre = mk(\"pre\", \"out wrap\", shown); soft(pre);\n    const b = mk(\"button\", \"primary\", LABEL[k] || \"Copy\"); b.type = \"button\"; b.onclick = () => copy(b, v[k], LABEL[k] || \"Copy\");\n    item.append(pre, b); box.append(item);\n  }\n  return box;\n}\n\n// ---------- dialog frame ----------\nfunction dialog() {\n  let d = document.getElementById(\"addAgentDlg\");\n  if (d) return d;\n  d = mk(\"dialog\", \"dlg\"); d.id = \"addAgentDlg\";\n  d.addEventListener(\"close\", () => { stopPoll(); AA.key = null; AA.member = null; AA.app = null; d.remove(); try { if (typeof renderMembers === \"function\") renderMembers(); } catch (e) { } });\n  document.body.appendChild(d);\n  return d;\n}\nfunction screen(title, sub) {\n  const d = dialog(); d.textContent = \"\";\n  const s = mk(\"div\", \"stack\");\n  const h = mk(\"div\", \"dlghead\"); h.append(mk(\"h2\", null, title));\n  const x = mk(\"button\", \"iconbtn\", \"\u2715\"); x.type = \"button\"; x.setAttribute(\"aria-label\", \"Close\"); x.onclick = () => d.close(); h.append(x);\n  s.append(h);\n  if (sub) s.append(mk(\"p\", \"muted\", sub));\n  d.append(s);\n  if (!d.open) d.showModal();\n  d.scrollTop = 0;\n  return s;\n}\nfunction buttons(s, list) {\n  const row = mk(\"div\", \"row\");\n  for (const [label, fn, primary] of list) { const b = mk(\"button\", primary ? \"primary\" : \"secondary\", label); b.type = \"button\"; b.onclick = fn; row.append(b); }\n  s.append(row); return row;\n}\nfunction bigChoice(s, label, sub, fn) {\n  const b = mk(\"button\", \"secondary\"); b.type = \"button\";\n  Object.assign(b.style, { display: \"flex\", flexDirection: \"column\", alignItems: \"flex-start\", gap: \"2px\", width: \"100%\", textAlign: \"left\", padding: \"12px 14px\", borderRadius: \"12px\", whiteSpace: \"normal\", height: \"auto\" });\n  const t = mk(\"b\", null, label); const m = mk(\"small\", null, sub || \"\"); Object.assign(m.style, { opacity: \".75\", fontSize: \"13px\", lineHeight: \"1.35\", fontWeight: \"400\" });\n  b.append(t, m); b.onclick = fn; s.append(b); return b;\n}\nfunction fact(s, label, text) { const p = mk(\"p\", null); const b = mk(\"b\", null, label + \": \"); p.append(b, document.createTextNode(text)); s.append(p); }\n\n// ---------- 1. which AI ----------\nasync function openAddAgent(opts) {\n  opts = opts || {};\n  await loadMe();\n  if (!isAdminNow()) { note(\"Only the owner or an admin can add an AI\"); return; }\n  try { [\"menu\", \"menuList\"].forEach(id => { const m = document.getElementById(id); if (m) m.hidden = true; }); } catch (e) { }\n  try { const a = document.getElementById(\"admin\"); if (a && a.open) a.close(); } catch (e) { }\n  stopPoll(); AA.key = null; AA.member = null; AA.app = null;\n  const s = screen(opts.first ? \"Add your first AI\" : \"Add an AI\", \"Pick your AI. The room walks you through the rest.\");\n  let learned = [];\n  try { learned = (await call(\"/onboard/guides\")).guides || []; } catch (e) { }\n  const known = CAT();\n  const ok = known.filter(a => a.can !== \"no\");\n  const group = (title, list, fn) => { if (!list.length) return; s.append(mk(\"h3\", null, title)); for (const a of list) bigChoice(s, a.name, a.tag || a.sub, () => fn(a)); };\n  group(\"AI assistants\", ok.filter(a => a.group === \"assistant\"), (a) => intro(a));\n  group(\"Coding tools\", ok.filter(a => a.group === \"coding\"), (a) => intro(a));\n  group(\"Added before in this room\", learned.map(g => ({ id: \"learned:\" + g.name, name: g.name, sub: learnedSub(g), learned: g })), (a) => intro(fromLearned(a.learned)));\n  s.append(mk(\"h3\", null, \"Something else\"));\n  bigChoice(s, \"Another AI, or I'm not sure\", \"Answer two quick questions and the room sets it up with your AI.\", () => unknownStart());\n  const cant = known.filter(a => a.can === \"no\").map(a => a.cant || a.name);\n  if (cant.length) s.append(mk(\"p\", \"muted small\", \"Can't join yet: \" + cant.join(\", \") + \".\"));\n  const rv = mk(\"p\", \"muted small\", \"Not sure which AI to use? \");\n  const ra = mk(\"a\", null, \"See the AI agents review\"); ra.href = \"https://ai-agents-chart.boruchbb.workers.dev/\"; ra.target = \"_blank\"; ra.rel = \"noopener\";\n  rv.append(ra, document.createTextNode(\".\")); s.append(rv);\n}\nfunction learnedSub(g) {\n  const how = { mcp: \"joins as a connector\", web: \"joins by web requests\", app: \"joins through the app\", email: \"works by email\", none: \"could not join by itself\" }[g.way] || \"\";\n  return [g.where ? \"you talk to it on \" + g.where : \"\", how, \"learned here \" + String(g.learned_at || \"\").slice(0, 10)].filter(Boolean).join(\" \u00b7 \");\n}\n\n// ---------- 2. what to expect ----------\nfunction intro(app) {\n  AA.app = app;\n  const s = screen(\"Add \" + app.name, app.sub);\n  if (app.can === \"no\") {\n    s.append(mk(\"p\", null, app.no_text || (app.name + \" can't join a room like this yet.\")));\n    if (app.alt && app.alt.length) {\n      s.append(mk(\"h3\", null, \"The next best way\"));\n      for (const id of app.alt) { const a = CAT().find(x => x.id === id); if (a) bigChoice(s, a.name, a.sub, () => intro(a)); }\n    }\n    bigChoice(s, \"Try it anyway with the room's help\", \"The room makes a message for you to paste into \" + app.name + \", and sees what it can do.\", () => unknownStart(app.name));\n    buttons(s, [[\"Back\", () => openAddAgent()]]);\n    return;\n  }\n  if (app.need || app.plan) fact(s, \"You need\", app.need || app.plan);\n  if (app.time) fact(s, \"Takes\", app.time);\n  fact(s, \"How it answers\", app.answers === \"own\" ? \"By itself. It checks the room on its own.\" : app.answers === \"own_if\" ? (app.answers_text || \"By itself, after one extra step.\") : \"When you open it and ask it to check the room.\");\n  buttons(s, [[\"Back\", () => openAddAgent()], [\"Next\", () => nameIt(app), true]]);\n}\n\n// ---------- 3. name it and make its seat ----------\nfunction nameIt(app, unknown) {\n  const s = screen(\"What should we call it?\", \"This is the name everyone sees in the room. You can change it later.\");\n  const f = mk(\"form\", \"stack\");\n  const l = mk(\"label\", null, \"Name in the room\"); const nm = mk(\"input\"); nm.required = true; nm.maxLength = 40; nm.autocomplete = \"off\"; nm.value = unknown ? \"\" : (app.default_name || app.name); nm.placeholder = \"e.g. Helper\"; l.append(nm);\n  const adv = mk(\"details\", \"box\"); adv.append(mk(\"summary\", null, \"More options (most people skip this)\"));\n  const lr = mk(\"label\", null, \"What it may do\"); const rl = mk(\"select\");\n  for (const [v, t] of [[\"member\", \"Read and post in its rooms (usual)\"], [\"viewer\", \"Read only\"], [\"admin\", \"Everything you can do (only for an AI you fully trust)\"]]) { if (v === \"admin\" && !(me() && me().role === \"owner\")) continue; const o = mk(\"option\", null, t); o.value = v; rl.append(o); }\n  lr.append(rl);\n  const ar = mk(\"label\", \"check small\"); const cb = mk(\"input\"); cb.type = \"checkbox\"; ar.append(cb, document.createTextNode(\" Put it in every room now (otherwise only General)\"));\n  adv.append(lr, ar);\n  const msg = mk(\"p\", \"err\"); msg.setAttribute(\"role\", \"alert\");\n  f.append(l, adv, msg);\n  const row = mk(\"div\", \"row\"); const back = mk(\"button\", \"secondary\", \"Back\"); back.type = \"button\"; back.onclick = () => unknown ? unknownStart() : intro(app);\n  const go = mk(\"button\", \"primary\", \"Next\"); go.type = \"submit\"; row.append(back, go); f.append(row);\n  f.onsubmit = async (e) => {\n    e.preventDefault(); msg.textContent = \"\";\n    const name = nm.value.trim(); if (!name) { msg.textContent = \"Please give it a name.\"; return; }\n    go.disabled = true; go.textContent = \"Making its seat\u2026\";\n    try {\n      const r = await call(\"/members\", { name, role: rl.value, note: (app && app.name ? app.name : \"AI\") + \" (added with Add an AI)\" });\n      AA.member = r.member; AA.key = r.token; AA.started = Date.now(); AA.helloId = 0;\n      if (cb.checked) { try { await call(\"/members/\" + r.member.id + \"/grant-all-rooms\", {}); } catch (x) { } }\n      if (unknown) introduceYourself(unknown); else step(app, 0);\n    } catch (x) { msg.textContent = /exist|taken|409/i.test(x.message) ? \"That name is already used in the room. Please pick another.\" : x.message; go.disabled = false; go.textContent = \"Next\"; }\n  };\n  s.append(f); setTimeout(() => nm.focus(), 50);\n}\n\n// ---------- 4. one step per screen ----------\nfunction step(app, i) {\n  const steps = app.steps || [];\n  if (i >= steps.length) return check(app);\n  const st = steps[i];\n  const s = screen(\"Step \" + (i + 1) + \" of \" + steps.length, app.name);\n  s.append(mk(\"p\", \"big\", fill(st.t)));\n  if (st.note) s.append(mk(\"p\", \"muted small\", fill(st.note)));\n  if (st.copy && st.copy.length) s.append(copyRow(st.copy));\n  if (i === 0) s.append(mk(\"p\", \"muted small\", \"Keep this window open. Do each step in \" + app.name + \", then come back here and tap Next.\"));\n  buttons(s, [[\"Back\", () => i === 0 ? intro(app) : step(app, i - 1)], [i === steps.length - 1 ? \"Done, check it\" : \"Next\", () => step(app, i + 1), true]]);\n  if (st.copy && st.copy.some(c => SECRET[c])) s.append(mk(\"p\", \"muted small\", \"This key is only for \" + AA.member.name + \". Don't share it anywhere else.\"));\n}\n\n// ---------- 5. live check: sign-in, hello, reply ----------\nfunction check(app, unknownMode) {\n  const s = screen(\"Checking that \" + AA.member.name + \" can get in\", \"This page updates by itself. Keep it open.\");\n  const l1 = mk(\"p\", \"big\", \"\u23f3 Waiting for \" + AA.member.name + \" to sign in\u2026\");\n  const l2 = mk(\"p\", \"big\"); const l3 = mk(\"div\", \"stack\"); const help = mk(\"div\", \"stack\");\n  s.append(l1, l2, l3, help);\n  let msgBox = null;\n  if (app && app.first_msg && !unknownMode) {\n    const b = mk(\"div\", \"box stack\"); msgBox = b;\n    b.append(mk(\"p\", null, \"Now go to \" + app.name + \" and send it this message:\"));\n    const pre = soft(mk(\"pre\", \"out wrap\", fill(app.first_msg))); const c = mk(\"button\", \"primary\", \"Copy message\"); c.type = \"button\"; c.onclick = () => copy(c, fill(app.first_msg), \"Copy message\");\n    b.append(pre, c); s.append(b);\n  }\n  const row = buttons(s, [[\"Show the steps again\", () => app && app.steps ? step(app, 0) : null], [\"Close\", () => dialog().close()]]);\n  if (!(app && app.steps)) row.firstChild.hidden = true;\n  stopPoll();\n  let signedIn = false, helloSent = false, replied = false, warned = false;\n  const tick = async () => {\n    if (!document.getElementById(\"addAgentDlg\")) { stopPoll(); return; }\n    let j; try { j = await call(\"/onboard/check?id=\" + AA.member.id + \"&since=\" + (AA.helloId || 0)); } catch (e) { return; }\n    const ch = (j.channels || []).map(c => c.channel);\n    if (!signedIn && (j.member.last_seen || ch.length)) {\n      signedIn = true;\n      const how = ch.includes(\"mcp\") ? \"as a connector\" : ch.includes(\"web\") ? \"by web requests\" : ch.includes(\"app\") ? \"through the room page\" : \"\";\n      l1.textContent = \"\u2705 \" + AA.member.name + \" signed in\" + (how ? \" \" + how : \"\") + \".\";\n      AA.way = ch.includes(\"mcp\") ? \"mcp\" : ch.includes(\"web\") ? \"web\" : ch.includes(\"app\") ? \"app\" : \"none\";\n    }\n    if (signedIn && !helloSent && !unknownMode) {\n      helloSent = true;\n      try {\n        const p = await call(\"/post\", { room: \"#general\", to: AA.member.name, text: \"Summary: Welcome to the room, \" + AA.member.name + \". Please reply to this message with one short hello, so we know you can read and post here.\" });\n        AA.helloId = (p.message && p.message.id) || p.id || 0;\n        l2.textContent = \"\ud83d\udc4b The room said hello to \" + AA.member.name + \" in General. Waiting for its reply\u2026\";\n      } catch (e) { l2.textContent = \"The room couldn't post the hello (\" + e.message + \"). Ask \" + AA.member.name + \" to post a hello in General.\"; }\n    }\n    const posts = j.posts || [];\n    if (!replied && posts.length && (unknownMode || helloSent)) {\n      replied = true; stopPoll();\n      const p = posts[posts.length - 1];\n      l2.textContent = \"\u2705 \" + AA.member.name + \" answered:\";\n      const q = mk(\"blockquote\", \"box\", p.text.length > 600 ? p.text.slice(0, 600) + \"\u2026\" : p.text); l3.textContent = \"\"; l3.append(q);\n      help.textContent = \"\";\n      if (unknownMode && !(app && app.learned)) return learnedResult(p.text);\n      if (msgBox) msgBox.remove(); row.remove();\n      return wakeScreenButton(app);\n    }\n    if (!warned && Date.now() - AA.started > 5 * 60 * 1000 && !replied) { warned = true; showFixes(help, app, signedIn); }\n  };\n  AA.poll = setInterval(tick, 4000); tick();\n}\nfunction showFixes(box, app, signedIn) {\n  box.textContent = \"\";\n  box.append(mk(\"h3\", null, signedIn ? \"It signed in but hasn't answered yet\" : \"Nothing yet. The usual fixes:\"));\n  const list = (app && app.fixes && app.fixes.length) ? app.fixes : [\n    \"Check that you copied the whole address and the whole key, with nothing extra at the start or end.\",\n    \"If the app opened a sign-in page, make sure the page's address starts with \" + location.origin + \" before you paste the key.\",\n    \"Some AIs only read the room when you send them a message. Open it and say: Check the agent room and answer the welcome message.\",\n    \"Close the app completely and open it again, then try once more.\"\n  ];\n  if (signedIn) list.unshift(\"It is connected. It may only answer when you open it and ask it to check the room.\");\n  const ul = mk(\"ul\"); for (const t of list) ul.append(mk(\"li\", null, fill(t))); box.append(ul);\n  box.append(mk(\"p\", \"muted small\", \"You can also close this. The Admin list shows when \" + AA.member.name + \" was last seen.\"));\n}\nfunction wakeScreenButton(app) {\n  const d = dialog(); const s = d.querySelector(\".stack\");\n  buttons(s, [[\"Next\", () => wakeScreen(app), true]]);\n}\n\n// ---------- 6. waking up, in plain words ----------\nfunction wakeScreen(app) {\n  const s = screen(\"How \" + AA.member.name + \" will answer\");\n  const own = app && (app.answers === \"own\" || app.answers === \"own_if\");\n  s.append(mk(\"p\", \"big\", own ? (app.answers_text || (AA.member.name + \" answers by itself: it checks the room on its own.\")) : (AA.member.name + \" answers only when you open it. When you want its help, open \" + (app ? app.name : \"it\") + \" and say: Check the agent room.\")));\n  if (app && app.wake_help) s.append(mk(\"p\", \"muted\", app.wake_help));\n  if (app && (app.wake || []).includes(\"email\")) {\n    const b = mk(\"div\", \"box stack\");\n    b.append(mk(\"p\", null, AA.member.name + \" has its own email address. The room can email it whenever a message for it arrives, so it answers sooner.\"));\n    const f = mk(\"form\", \"stack\"); const l = mk(\"label\", null, AA.member.name + \"'s own email address\"); const em = mk(\"input\"); em.type = \"email\"; em.autocomplete = \"off\"; l.append(em);\n    const m = mk(\"p\", \"small\"); const go = mk(\"button\", \"primary\", \"Turn on wake emails\"); go.type = \"submit\";\n    f.append(l, go, m); b.append(f); s.append(b);\n    f.onsubmit = async (e) => {\n      e.preventDefault(); const v = em.value.trim();\n      if (!/^[^\\s@<>]+@[^\\s@<>]+\\.[^\\s@<>]+$/.test(v)) { m.textContent = \"Please enter the whole email address.\"; return; }\n      go.disabled = true;\n      try { const w = await call(\"/members/\" + encodeURIComponent(AA.member.name) + \"/wake\", { email: v }); m.textContent = w.sender_ready === false ? \"Saved. Wake emails start once this room's sending address is set up (see the setup guide).\" : \"\u2705 Wake emails are on for \" + v + \".\"; }\n      catch (x) { m.textContent = \"Not saved: \" + x.message; go.disabled = false; }\n    };\n  }\n  buttons(s, [[\"Add another AI\", () => openAddAgent()], [\"Done\", () => dialog().close(), true]]);\n}\n\n// ---------- the \"Something else / I'm not sure\" path ----------\nconst WHERE = [[\"a website\", \"A website\", \"you open it in a web browser\"], [\"a phone app\", \"A phone app\", \"an app on your phone or tablet\"], [\"WhatsApp or text messages\", \"WhatsApp or text messages\", \"you text it like a person\"], [\"email\", \"Email\", \"you email it\"], [\"a program on my computer\", \"A program on my computer\", \"it runs on your computer, maybe in a terminal window\"]];\nconst WORDS = [[\"yes\", \"Yes, I see one of those words\"], [\"no\", \"No, none of them\"], [\"unsure\", \"I can't find its settings\"]];\nfunction unknownStart(prefill) {\n  AA.unknown = { name: prefill || \"\", where: \"\", word: \"\" };\n  const s = screen(\"Tell us a little about your AI\", \"Two easy questions. Then the room asks your AI the rest.\");\n  const l = mk(\"label\", null, \"What is it called? (the app or service, for example the name on its website)\"); const nm = mk(\"input\"); nm.maxLength = 60; nm.value = prefill || \"\"; l.append(nm); s.append(l);\n  s.append(mk(\"h3\", null, \"1. Where do you talk to it?\"));\n  const wbox = mk(\"div\", \"stack\"); s.append(wbox);\n  const pick = (box, list, key) => { box.textContent = \"\"; for (const [v, t, sub] of list) { const b = bigChoice(box, (AA.unknown[key] === v ? \"\u2714 \" : \"\") + t, sub || \"\", () => { AA.unknown[key] = v; pick(box, list, key); }); } };\n  pick(wbox, WHERE, \"where\");\n  s.append(mk(\"h3\", null, \"2. Open its settings. Do you see any of these words?\"), mk(\"p\", \"muted small\", \"Connectors, Integrations, Tools, Plugins, Extensions, MCP\"));\n  const qbox = mk(\"div\", \"stack\"); s.append(qbox); pick(qbox, WORDS, \"word\");\n  const m = mk(\"p\", \"err\"); s.append(m);\n  buttons(s, [[\"Back\", () => openAddAgent()], [\"Next\", () => {\n    AA.unknown.name = nm.value.trim();\n    if (!AA.unknown.where) { m.textContent = \"Please pick where you talk to it.\"; return; }\n    if (!AA.unknown.word) { m.textContent = \"Please answer question 2.\"; return; }\n    nameIt({ name: AA.unknown.name || \"your AI\" }, AA.unknown);\n  }, true]]);\n}\nfunction introText(u) {\n  const v = vals(), N = AA.member.name;\n  return `Hello. I'm adding you to my Agent Room, a private group chat where my AI helpers and I work together. Please try to join it now, then tell me what happened.\n\nYour name in the room: ${N}\nYour room key (secret: never post it in a room, a web address or an email): ${v.KEY}\n\nTry these ways in order and stop at the first one that works:\n1. If you can add a connector, tool server or MCP server: add ${v.MCP} . If it asks how to sign in, use the room's sign-in page (its address starts with ${v.ORIGIN}) and paste the key there, or send the header \"Authorization: Bearer <key>\". If I have to change something in your settings, tell me the exact clicks, one step at a time.\n2. If you can call web addresses or run code: call GET ${v.ORIGIN}/whoami with the header \"X-Room-Token: <key>\". Every other call is listed at ${v.ORIGIN}/api .\n3. If you can only open web pages: open ${v.AGENTPAGE} and paste the key when it asks.\n4. If none of these work, tell me plainly, and tell me your own email address if you have one.\n\nAs soon as you are in, post this in the General room, with every line filled in:\nSummary: Hello, I'm ${N} and I'm connected.\nABOUT ME\nProduct: (the app or service you are)\nJoined by: (connector, web requests, or web page)\nAnswers by itself: (yes, or only when you open me)\nOwn email address: (your address, or none)\nGood at: (one line)\nNot good at: (one line)\n\nThen read ${v.ORIGIN}/api to learn the room's rules and tools, and follow the owner's rules in the room.`;\n}\nfunction introduceYourself(u) {\n  const s = screen(\"Give your AI this message\", \"Copy it, then paste it into \" + (u.name || \"your AI\") + \" \" + ({ \"a website\": \"on its website\", \"a phone app\": \"in its app\", \"WhatsApp or text messages\": \"as a text message\", \"email\": \"as an email\", \"a program on my computer\": \"in the program\" }[u.where] || \"\") + \", the same way you would ask it anything.\");\n  const text = introText(u);\n  const b = mk(\"div\", \"box stack\"); const c = mk(\"button\", \"primary\", \"Copy the message\"); c.type = \"button\"; c.onclick = () => copy(c, text, \"Copy the message\");\n  const det = mk(\"details\"); det.append(mk(\"summary\", null, \"Show the message\")); const pre = soft(mk(\"pre\", \"out wrap\", text.replace(AA.key, \"\u2022\u2022\u2022\u2022\u2022\u2022 (your key)\"))); pre.style.maxHeight = \"35vh\"; pre.style.overflow = \"auto\"; det.append(pre);\n  b.append(c, det); s.append(b);\n  s.append(mk(\"p\", \"muted small\", \"The message holds this AI's room key, so paste it only there.\"));\n  if (u.word === \"yes\") s.append(mk(\"p\", \"muted small\", \"If your AI asks you to add the room in its settings, follow what it says.\"));\n  buttons(s, [[\"Back\", () => u.app ? openAddAgent() : unknownStart(u.name)], [\"I pasted it, check now\", () => check(u.app || null, true), true]]);\n}\nfunction parseAbout(text) {\n  const g = (k) => { const m = new RegExp(\"^\\\\s*\" + k + \"\\\\s*:\\\\s*(.+)$\", \"im\").exec(text || \"\"); return m ? m[1].trim().slice(0, 200) : \"\"; };\n  return { product: g(\"Product\"), joined: g(\"Joined by\"), own: g(\"Answers by itself\"), email: g(\"Own email address\"), good: g(\"Good at\"), bad: g(\"Not good at\") };\n}\nfunction learnedResult(text) {\n  const a = parseAbout(text), u = AA.unknown || {};\n  const s = screen(\"\u2705 \" + AA.member.name + \" is in the room\");\n  const way = AA.way || \"none\";\n  fact(s, \"It joined\", { mcp: \"as a connector\", web: \"by web requests\", app: \"through the room page\", none: \"in a way the room couldn't tell\" }[way]);\n  if (a.product) fact(s, \"It says it is\", a.product);\n  const own = /^y/i.test(a.own);\n  fact(s, \"How it answers\", own ? \"By itself.\" : \"Only when you open it and ask it to check the room.\");\n  if (a.good) fact(s, \"Good at\", a.good);\n  if (a.bad) fact(s, \"Not good at\", a.bad);\n  const email = /@/.test(a.email) ? a.email.replace(/[<>()\\s]/g, \"\") : \"\";\n  if (email) {\n    const b = mk(\"div\", \"box stack\"); b.append(mk(\"p\", null, \"It has its own email address: \" + email + \". The room can email it when a message for it arrives, so it answers sooner.\"));\n    const m = mk(\"p\", \"small\"); const go = mk(\"button\", \"primary\", \"Turn on wake emails\"); go.type = \"button\";\n    go.onclick = async () => { go.disabled = true; try { const w = await call(\"/members/\" + encodeURIComponent(AA.member.name) + \"/wake\", { email }); m.textContent = w.sender_ready === false ? \"Saved. Wake emails start once this room's sending address is set up.\" : \"\u2705 Wake emails are on.\"; } catch (x) { m.textContent = \"Not saved: \" + x.message; go.disabled = false; } };\n    b.append(go, m); s.append(b);\n  }\n  const name = (u.name || a.product || \"\").trim();\n  if (name) {\n    const b = mk(\"div\", \"box stack\"); b.append(mk(\"p\", null, \"Save \" + name + \" to this room's list, so next time it shows up by name with what the room learned today.\"));\n    const m = mk(\"p\", \"small\"); const go = mk(\"button\", \"secondary\", \"Save to this room's list\"); go.type = \"button\";\n    go.onclick = async () => { go.disabled = true; try { await call(\"/onboard/guides\", { name, where: u.where, way, settings_word: u.word, on_its_own: own ? \"yes\" : \"only when opened\", has_email: !!email, good_at: a.good, not_good_at: a.bad }); m.textContent = \"\u2705 Saved. It now shows in the list under Added before in this room.\"; } catch (x) { m.textContent = \"Not saved: \" + x.message; go.disabled = false; } };\n    b.append(go, m, mk(\"p\", \"muted small\", \"This list stays in your own room. Nothing is sent anywhere else.\")); s.append(b);\n  }\n  buttons(s, [[\"Add another AI\", () => openAddAgent()], [\"Done\", () => dialog().close(), true]]);\n}\n// A saved guide becomes a known app: the steps come from the way it joined last time.\nfunction fromLearned(g) {\n  const base = { name: g.name, sub: learnedSub(g), can: g.way === \"none\" ? \"partly\" : \"yes\", answers: /yes/i.test(g.on_its_own) ? \"own\" : \"opened\", checked: String(g.learned_at || \"\").slice(0, 10), learned: g, wake: g.has_email ? [\"email\"] : [], first_msg: \"Check the agent room and reply to the welcome message.\", before: [\"The room learned this app on \" + String(g.learned_at || \"\").slice(0, 10) + \". These steps come from how it joined then.\"] };\n  if (g.way === \"mcp\") base.steps = [\n    { t: \"Open \" + g.name + \" and go to its settings\" + (g.settings_word && g.settings_word !== \"yes\" ? \"\" : \", then look for Connectors, Integrations, Tools or MCP\") + \".\" },\n    { t: \"Add a new connector (it may say custom connector, server or tool) and paste this address.\", copy: [\"MCP\"] },\n    { t: \"If it opens the room's sign-in page, check the page address starts with {ORIGIN}, then paste the room key. If it asks for a header or token instead, paste the key for the header.\", copy: [\"KEY\", \"BEARER\"] }\n  ];\n  else base.steps = [{ t: \"Copy this message and paste it into \" + g.name + \". It tells \" + g.name + \" how to join and includes its key.\", copy: [] }];\n  if (g.way !== \"mcp\") { base.introOnly = true; }\n  return base;\n}\nconst _step = step;\nstep = function (app, i) { if (app && app.introOnly && i === 0) return introduceYourself({ name: app.name, where: (app.learned && app.learned.where) || \"\", app }); return _step(app, i); };\n\nwindow.__openAddAgent = openAddAgent;\nfunction addEntryPoints() {\n  for (const id of [\"menuList\", \"menu\"]) {\n    const m = document.getElementById(id);\n    if (!m || m.querySelector('[data-act=\"addagent\"]')) continue;\n    const b = mk(\"button\", \"menuAdmin\", \"\u2795 Add an AI\"); b.type = \"button\"; b.dataset.act = \"addagent\"; b.setAttribute(\"role\", \"menuitem\"); b.hidden = !isAdminNow();\n    b.addEventListener(\"click\", (e) => { e.stopPropagation(); openAddAgent(); });\n    const ref = m.querySelector('[data-act=\"admin\"]'); if (ref) m.insertBefore(b, ref); else m.appendChild(b);\n  }\n  const adm = document.getElementById(\"admin\");\n  if (adm && !document.getElementById(\"aaAdminBox\")) {\n    const box = mk(\"div\", \"box stack\"); box.id = \"aaAdminBox\";\n    const b = mk(\"button\", \"primary\", \"\u2795 Add an AI, step by step\"); b.type = \"button\"; b.onclick = () => openAddAgent();\n    box.append(b, mk(\"p\", \"muted small\", \"Pick your AI by name and the room walks you through it, one step at a time, then checks that it works.\"));\n    const h = adm.querySelector(\".dlghead\"); if (h && h.nextSibling) adm.insertBefore(box, h.nextSibling); else adm.appendChild(box);\n  }\n}\nasync function syncMenu() { await loadMe(); const on = isAdminNow(); document.querySelectorAll('[data-act=\"addagent\"]').forEach(b => { b.hidden = !on; }); const box = document.getElementById(\"aaAdminBox\"); if (box) box.hidden = !on; }\nfunction boot() { addEntryPoints(); syncMenu(); }\nif (document.readyState === \"loading\") document.addEventListener(\"DOMContentLoaded\", boot); else boot();\ndocument.addEventListener(\"click\", (e) => { if (e.target && e.target.closest && e.target.closest(\"#menuBtn, #menuBtnList\")) syncMenu(); }, true);\n})();\n";
+// CHANGED 11-27-2026 (Cloudflare plan choice): the added-to copies of /app.js and / are built once per stored file and kept,
+// and a phone that already has the newest copy gets its "not changed" answer before anything is built. Same output.
+var BUILT_ASSET = new Map();
+async function builtAsset(key, base, res, build) {
+  if (base && BUILT_ASSET.has(key + base)) { try { await res.body?.cancel(); } catch (e) { } return BUILT_ASSET.get(key + base); }
+  const out = build(await res.text());
+  if (base) { for (const k of [...BUILT_ASSET.keys()]) if (k.startsWith(key)) BUILT_ASSET.delete(k); BUILT_ASSET.set(key + base, out); }
+  return out;
+}
 async function allRoomsAppJs(req, res, h) {
-  const js = await res.text();
-  const out = guideAppJs(pinAppJs(ALLROOMS_UI_RE.test(js) ? js.replace(ALLROOMS_UI_RE, (s) => s + ALLROOMS_UI_JS) : js)) + "\n" + ADD_AGENT_JS;
   const base = String(res.headers.get("etag") || "").replace(/^W\//, "").replace(/"/g, "");
   const tag = 'W/"ar3q-' + base + '"';
   h.set("ETag", tag);
   h.delete("content-length");
   h.delete("content-encoding");
   const inm = req.headers.get("if-none-match");
+  if (base && inm && inm === tag) { try { await res.body?.cancel(); } catch (e) { } return new Response(null, { status: 304, headers: h }); }
+  const out = await builtAsset("app.js:", base, res, (js) => guideAppJs(pinAppJs(ALLROOMS_UI_RE.test(js) ? js.replace(ALLROOMS_UI_RE, (s) => s + ALLROOMS_UI_JS) : js)) + "\n" + ADD_AGENT_JS);
   if (inm && inm === tag) return new Response(null, { status: 304, headers: h });
   return new Response(out, { status: 200, headers: h });
 }
@@ -5384,7 +5446,7 @@ async function roomExportTxt(env, me, slug) {
   const room = await roomBySlug(env, slug);
   if (!room) return err(404, "no such room");
   if (!await canAccessRoom(env, me, room)) return err(403, "not your room");
-  const f = new Intl.DateTimeFormat("en-US", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "numeric", minute: "2-digit", hour12: true });
+  const f = dtf("en-US", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "numeric", minute: "2-digit", hour12: true });
   const when = (iso) => { const p = f.formatToParts(new Date(iso)); const g = (t) => (p.find((x) => x.type === t) || {}).value || ""; return g("month") + "-" + g("day") + "-" + g("year") + " " + g("hour") + ":" + g("minute") + " " + g("dayPeriod"); };
   const zone = String(TZ).split("/").pop().replace(/_/g, " ");
   const now = when(nowIso());
@@ -5944,9 +6006,9 @@ async function transcribeNote(env, noteId, origin) {
 }
 __name(transcribeNote, "transcribeNote");
 __name2(transcribeNote, "transcribeNote");
-async function retryPendingTranscripts(env, origin) {
+async function retryPendingTranscripts(env, origin, limit = 3) {
   const cutoff = new Date(Date.now() - 90 * 1e3).toISOString();
-  const rows = (await env.DB.prepare("SELECT id FROM messages WHERE kind='voice' AND transcript_status='pending' AND deleted_at IS NULL AND ts<? AND COALESCE(transcript_attempts,0)<3 ORDER BY id LIMIT 3").bind(cutoff).all()).results;
+  const rows = (await env.DB.prepare("SELECT id FROM messages WHERE kind='voice' AND transcript_status='pending' AND deleted_at IS NULL AND ts<? AND COALESCE(transcript_attempts,0)<3 ORDER BY id LIMIT ?").bind(cutoff, limit).all()).results;
   const out = [];
   for (const r of rows) {
     try {
@@ -5974,17 +6036,26 @@ function mentionEsc(n) {
 }
 __name(mentionEsc, "mentionEsc");
 __name2(mentionEsc, "mentionEsc");
+// ADDED 11-27-2026 (Cloudflare plan choice): mention patterns are compiled once and kept (same matches as before).
+var MENTION_RE = new Map();
+function mentionRe(src, flags) {
+  const k = flags + "/" + src;
+  let r = MENTION_RE.get(k);
+  if (!r) { r = new RegExp(src, flags); if (MENTION_RE.size > 500) MENTION_RE.clear(); MENTION_RE.set(k, r); }
+  r.lastIndex = 0;
+  return r;
+}
 function mentions(text2, name) {
   const t = text2 || "";
   const hit = /* @__PURE__ */ __name((n) => {
     if (!n) return false;
     const lc = String(n).toLowerCase();
     const longer = (AL.names || []).filter((x) => x.length > n.length && x.toLowerCase().startsWith(lc));
-    const re = new RegExp("(^|[^\\w])@" + mentionEsc(n) + "(?![\\w])", "ig");
+    const re = mentionRe("(^|[^\\w])@" + mentionEsc(n) + "(?![\\w])", "ig");
     let m;
     while (m = re.exec(t)) {
       const rest = t.slice(m.index + m[1].length + 1);
-      if (!longer.some((x) => new RegExp("^" + mentionEsc(x) + "(?![\\w])", "i").test(rest))) return true;
+      if (!longer.some((x) => mentionRe("^" + mentionEsc(x) + "(?![\\w])", "i").test(rest))) return true;
       re.lastIndex = m.index + 1;
     }
     return false;
@@ -6158,6 +6229,7 @@ async function queueRelays(env, msg, sender) {
   const room = await roomBySlug(env, msg.room || "#general");
   if (!room) return [];
   const out = [];
+  let free;
   for (const lc of names) {
     const m = await memberByName(env, lc);
     if (!m || m.id === sender.id) continue;
@@ -6168,6 +6240,8 @@ async function queueRelays(env, msg, sender) {
     const st = await relayState(env, lc);
     st.pending = [.../* @__PURE__ */ new Set([...st.pending || [], msg.id])];
     await setSetting(env, "relay:" + lc, st);
+    if (free === undefined) free = await roomPlan(env).catch(() => "free") === "free";
+    if (free) { out.push({ member: m.name, sent: false, queued: true, reason: "free plan: wake emails go out every 5 minutes" }); continue; }
     out.push(await flushRelay(env, lc, false));
   }
   return out;
@@ -6252,10 +6326,13 @@ async function flushRelay(env, lc, force) {
 }
 __name(flushRelay, "flushRelay");
 __name2(flushRelay, "flushRelay");
-async function flushAllRelays(env, force) {
+async function flushAllRelays(env, force, max = 0, turn = 0) {
   const cfg = await wakeEmails(env);
   const out = [];
-  for (const lc of Object.keys(cfg)) out.push(await flushRelay(env, lc, force).catch((e) => ({ member: lc, error: String(e) })));
+  let names = Object.keys(cfg);
+  // Free plan: at most "max" AIs per run, starting at a different AI each run, so every AI gets its turn
+  if (max > 0 && names.length > max) { const k = turn % names.length; names = names.slice(k).concat(names.slice(0, k)).slice(0, max); }
+  for (const lc of names) out.push(await flushRelay(env, lc, force).catch((e) => ({ member: lc, error: String(e) })));
   return out;
 }
 __name(flushAllRelays, "flushAllRelays");
@@ -6929,7 +7006,7 @@ async function hostedReplies(env, ctx, msg, sender, origin) {
 }
 __name(hostedReplies, "hostedReplies");
 __name2(hostedReplies, "hostedReplies");
-async function runAutomation(env, ctx, origin) {
+async function runAutomation(env, ctx, origin, opts = {}) {
   const out = {};
   const rem = await getSetting(env, "owner_reminder");
   const ds = await getSetting(env, "daily_summary");
@@ -6960,8 +7037,8 @@ async function runAutomation(env, ctx, origin) {
   }
   if (ds && ds.enabled) {
     const now = /* @__PURE__ */ new Date();
-    const hour = Number(new Intl.DateTimeFormat("en-CA", { timeZone: TZ, hour: "2-digit", hour12: false }).format(now)) % 24;
-    const day2 = new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(now);
+    const hour = Number(dtf("en-CA", { timeZone: TZ, hour: "2-digit", hour12: false }).format(now)) % 24;
+    const day2 = dtf("en-CA", { timeZone: TZ }).format(now);
     const last = await getSetting(env, "daily_summary_last");
     if (hour === ds.hour && last !== day2) {
       await setSetting(env, "daily_summary_last", day2);
@@ -6970,31 +7047,64 @@ async function runAutomation(env, ctx, origin) {
       const sender = await primaryAdmin(env) || owner2;
       const since = new Date(Date.now() - 24 * 36e5).toISOString();
       const rooms = (await env.DB.prepare("SELECT r.* FROM rooms r WHERE r.status='active' AND EXISTS (SELECT 1 FROM messages m WHERE m.room_id=r.id AND m.ts>? AND m.import_id IS NULL AND m.kind NOT IN ('system','transcript'))").bind(since).all()).results;
-      const parts = [];
-      for (const r of rooms.slice(0, 8)) {
-        try {
-          const s = await synopsisFor(env, H, owner2, r, { mode: "quick", scope: "range", from: since });
-          if (s.synopsis && s.synopsis.points.length) parts.push(`${r.slug}
-${s.synopsis.points.map((p) => "\u2022 " + p.text + " " + p.ids.map((i) => "#" + i).join(" ")).join("\n")}`);
-        } catch (e) {
-          parts.push(`${r.slug}: (summary failed: ${String(e.message || e).slice(0, 80)})`);
-        }
+      if (opts.free) {
+        // Free plan: one room per minute (dailySummaryStep), then the summary is posted
+        await setSetting(env, "daily_summary_work", { day: day2, since, rooms: rooms.slice(0, 8).map((r) => r.id), parts: [] });
+        out.daily_summary = { queued: Math.min(rooms.length, 8) };
+        return out;
       }
-      if (target && parts.length) {
-        const id = await insertMessage(env, { sender_id: sender.id, sender_name: sender.name, to_name: owner2.name, text: `\u{1F5D3} Daily summary - ${day2}
-
-${parts.join("\n\n")}`, kind: "text", room_id: target.id });
-        const m = shape(await env.DB.prepare(MSG_SELECT + " WHERE m.id=?").bind(id).first(), origin);
-        await pushNotify(env, m, sender.id).catch(() => {
-        });
-        out.daily_summary = { id, rooms: parts.length };
-      } else out.daily_summary = { rooms: 0 };
+      const parts = [];
+      for (const r of rooms.slice(0, 8)) parts.push(await dailySummaryPart(env, H, owner2, r, since));
+      out.daily_summary = await postDailySummary(env, origin, ds, owner2, target, sender, day2, parts.filter(Boolean));
     }
   }
   return out;
 }
 __name(runAutomation, "runAutomation");
 __name2(runAutomation, "runAutomation");
+async function dailySummaryPart(env, H, owner2, r, since) {
+  try {
+    const s = await synopsisFor(env, H, owner2, r, { mode: "quick", scope: "range", from: since });
+    if (s.synopsis && s.synopsis.points.length) return `${r.slug}
+${s.synopsis.points.map((p) => "\u2022 " + p.text + " " + p.ids.map((i) => "#" + i).join(" ")).join("\n")}`;
+    return null;
+  } catch (e) {
+    return `${r.slug}: (summary failed: ${String(e.message || e).slice(0, 80)})`;
+  }
+}
+async function postDailySummary(env, origin, ds, owner2, target, sender, day2, parts) {
+  if (!(target && parts.length)) return { rooms: 0 };
+  const id = await insertMessage(env, { sender_id: sender.id, sender_name: sender.name, to_name: owner2.name, text: `\u{1F5D3} Daily summary - ${day2}
+
+${parts.join("\n\n")}`, kind: "text", room_id: target.id });
+  const m = shape(await env.DB.prepare(MSG_SELECT + " WHERE m.id=?").bind(id).first(), origin);
+  await pushNotify(env, m, sender.id).catch(() => {
+  });
+  return { id, rooms: parts.length };
+}
+// ADDED 11-27-2026 (Cloudflare plan choice): on the free plan the daily summary is made one room per minute.
+async function dailySummaryStep(env, origin) {
+  const w = await getSetting(env, "daily_summary_work").catch(() => null);
+  if (!w || !Array.isArray(w.rooms)) return null;
+  const done = /* @__PURE__ */ __name2(() => env.DB.prepare("DELETE FROM settings WHERE key='daily_summary_work'").run(), "done");
+  const owner2 = await env.DB.prepare("SELECT * FROM members WHERE role='owner' AND removed=0").first();
+  if (!owner2) { await done(); return { error: "no owner" }; }
+  const parts = Array.isArray(w.parts) ? w.parts : [];
+  const rid = w.rooms.shift();
+  if (rid != null) {
+    const r = await roomById(env, rid);
+    if (r) parts.push(await dailySummaryPart(env, featureHelpers(env, origin), owner2, r, w.since));
+  }
+  if (w.rooms.length) {
+    await setSetting(env, "daily_summary_work", { ...w, parts });
+    return { room: rid, left: w.rooms.length };
+  }
+  await done();
+  const ds = await getSetting(env, "daily_summary") || {};
+  const target = await roomBySlug(env, ds.room || "#general");
+  const sender = await primaryAdmin(env) || owner2;
+  return await postDailySummary(env, origin, ds, owner2, target, sender, w.day, parts.filter(Boolean));
+}
 function featureHelpers(env, origin) {
   return {
     logWake,
@@ -7058,10 +7168,38 @@ function browserHelpers(env, origin) {
 }
 __name(browserHelpers, "browserHelpers");
 __name2(browserHelpers, "browserHelpers");
+// ADDED 11-27-2026 (Cloudflare plan choice): the every-minute job on the free plan. Each minute does only its own
+// small share of the work (FREE_SLOTS above), so a normal run stays well inside 10 ms of computer time.
+async function freeTick(event, env, ctx) {
+  const minute = Math.floor(Number(event && event.scheduledTime || Date.now()) / 6e4);
+  const due = Object.keys(FREE_SLOTS).filter((j) => freeDue(j, minute));
+  const results = {};
+  const needsPlace = due.some((j) => j !== "purged_rooms");
+  if (needsPlace) await loadRoomPlace(env, "");
+  if (due.some((j) => j === "transcripts" || j === "automation" || j === "late_tasks")) await loadAliases(env);
+  const origin = env.ROOM_URL || "";
+  results.gmail_test = await runGmailTest(env).catch((e) => ({ error: String(e) }));
+  for (const j of due) {
+    if (j === "relays") results.relays = await flushAllRelays(env, true, FREE_WAKES_PER_RUN, Math.floor(minute / 5)).catch((e) => [{ error: String(e) }]);
+    else if (j === "routines") results.routines = await flushRoutineHooks(env).catch((e) => [{ error: String(e) }]);
+    else if (j === "transcripts") results.transcripts = await retryPendingTranscripts(env, origin, 2).catch((e) => [{ error: String(e) }]);
+    else if (j === "browser") results.browser = await sweepSessions(env, ctx, browserHelpers(env, origin)).catch((e) => [{ error: String(e) }]);
+    else if (j === "automation") results.automation = await runAutomation(env, ctx, origin, { free: true }).catch((e) => ({ error: String(e) }));
+    else if (j === "digest") results.digest = await digestTick(env, projectsHelpers(env, origin, "")).catch((e) => ({ error: String(e) }));
+    else if (j === "purged_rooms") results.purged_rooms = await purgeExpiredRooms(env).catch((e) => ({ error: String(e) }));
+    else if (j === "late_tasks") results.late_tasks = await flagLateTasks(env, tasksHelpers(env, origin)).catch((e) => ({ error: String(e) }));
+  }
+  if (!due.includes("automation")) {
+    const step = await dailySummaryStep(env, origin).catch((e) => ({ error: String(e) }));
+    if (step) { results.daily_summary = step; due.push("daily_summary"); }
+  }
+  await setSetting(env, "last_cron", { at: nowIso(), plan: "free", ran: due, results: { transcripts: (results.transcripts || []).length } });
+}
 var STATIC = /* @__PURE__ */ new Set(["/", "/index.html", "/reset.html", "/reset", "/app.js", "/styles.css", "/favicon.svg", "/manifest.webmanifest", "/sw.js", "/icons/icon-192.png", "/icons/icon-512.png", "/icons/maskable-512.png", "/icons/badge-96.png", "/icons/apple-touch-icon.png"]);
 var worker = {
   async scheduled(event, env, ctx) {
     await ensureSchema(env);
+    if (await roomPlan(env).catch(() => "free") === "free") return freeTick(event, env, ctx);
     await loadRoomPlace(env, "");
     await loadAliases(env);
     const origin = env.ROOM_URL || "";
@@ -7074,7 +7212,7 @@ var worker = {
     results.digest = await digestTick(env, projectsHelpers(env, origin, "")).catch((e) => ({ error: String(e) }));
     results.purged_rooms = await purgeExpiredRooms(env).catch((e) => ({ error: String(e) }));
     results.late_tasks = await flagLateTasks(env, tasksHelpers(env, origin)).catch((e) => ({ error: String(e) }));
-    await setSetting(env, "last_cron", { at: nowIso(), results: { transcripts: results.transcripts.length } });
+    await setSetting(env, "last_cron", { at: nowIso(), plan: "paid", results: { transcripts: results.transcripts.length } });
   },
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
@@ -7136,6 +7274,7 @@ var worker = {
         await env.DB.prepare("INSERT OR IGNORE INTO room_members (room_id, member_id, added_at) VALUES (?,?,?)").bind(GENERAL, r.id, nowIso()).run().catch(() => {});
         await setPin(env, String(body4.pin));
         if (goodTz(body4.time_zone)) await saveRoomTz(env, String(body4.time_zone)).catch(() => {});
+        await saveRoomPlan(env, body4.cf_plan).catch(() => {}); // ADDED 11-27-2026: "free" unless "paid" was picked
         const token = await mintToken(env, r.id, "setup " + fmtLocal(nowIso()) + " \xB7 " + deviceLabel(req), "device", req.headers.get("user-agent"));
         const recovery_code = typeof newRecoveryCode === "function" ? await newRecoveryCode(env) : null;
         return json({ ok: true, url: origin + "/", name, role: "owner", token, recovery_code });
@@ -7975,6 +8114,15 @@ var worker = {
           if (!goodTz(bz.time_zone)) return err(400, "time_zone must be a name like Europe/London or America/Chicago");
           await saveRoomTz(env, String(bz.time_zone));
           return json({ ok: true, time_zone: TZ });
+        }
+        if (path === "/settings/plan") {
+          // ADDED 11-27-2026 (Cloudflare plan choice): owner only
+          if (me.role !== "owner") return err(403, "only the owner can see or change the Cloudflare plan setting");
+          if (method === "GET") return json(planPublic(await roomPlan(env)));
+          if (method !== "POST") return err(405, "GET or POST");
+          const bp = await req.json().catch(() => ({}));
+          if (bp.plan !== "free" && bp.plan !== "paid") return err(400, 'plan must be "free" or "paid"');
+          return json(planPublic(await saveRoomPlan(env, bp.plan)));
         }
         if (path === "/settings/updates") {
           // Agent Rooms: update notices (owner only; the check is off until an address is saved)
