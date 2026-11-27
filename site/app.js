@@ -3375,3 +3375,80 @@ function boot() {
 }
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot); else boot();
 })();
+
+;(() => {
+"use strict";
+// Agent Rooms: update notices for the owner. Off until the owner saves a check address in Admin > Owner tools.
+// Nothing installs by itself: the room only says that a newer version is out, and links to how to update.
+const mk = (t, cls, txt) => { const e = document.createElement(t); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+function token() { try { return localStorage.getItem("roomToken") || sessionStorage.getItem("roomToken") || ""; } catch (e) { return ""; } }
+async function api(method, body, check) {
+  const t = token(); if (!t) return null;
+  const o = { method, headers: { "x-room-token": t }, cache: "no-store" };
+  if (body) { o.headers["content-type"] = "application/json"; o.body = JSON.stringify(body); }
+  const r = await fetch("/settings/updates" + (check ? "?check=1" : ""), o);
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 403 || r.status === 401) return null;
+  if (!r.ok || !j.ok) throw new Error(j.error || ("error " + r.status));
+  return j;
+}
+function newsLine(s) {
+  if (!s || !s.on) return "Update check: off. Add an address below to turn it on.";
+  if (s.error) return "Update check: on. Last check " + (s.checked_local || "") + ": " + s.error + ".";
+  if (s.newer) return "A newer version is out: " + s.newest_shown + ". This room has " + s.version_shown + ". Nothing changes until you update it.";
+  return "Update check: on. This room has the newest version (checked " + (s.checked_local || "") + ").";
+}
+function howLink(s) {
+  if (!s || !s.newer || !s.how) return null;
+  const a = mk("a", null, "How to update"); a.href = s.how; a.target = "_blank"; a.rel = "noopener noreferrer";
+  return a;
+}
+async function box() {
+  const tools = document.getElementById("ownerTools"); if (!tools) return;
+  let s; try { s = await api("GET"); } catch (e) { return; }
+  if (!s) return;
+  let f = document.getElementById("updateForm");
+  if (!f) { f = mk("form", "stack"); f.id = "updateForm"; tools.append(f); }
+  f.replaceChildren();
+  f.append(mk("span", null, "Updates"), mk("small", "muted", "This room's version: " + s.version_shown));
+  const news = mk("small", s.newer ? "" : "muted", newsLine(s)); news.setAttribute("role", "status");
+  const l = mk("label", "stack"); l.append(mk("span", "small", "Update check address"));
+  const i = mk("input"); i.type = "url"; i.id = "updateAddress"; i.placeholder = "https://... (leave empty for off)"; i.value = s.address || ""; i.maxLength = 500; i.setAttribute("autocapitalize", "off"); i.spellcheck = false; l.append(i);
+  const hint = mk("small", "muted", "The person who gave you this room tells you the address. The room checks it once a day and only tells you; nothing installs by itself.");
+  const row = mk("div", "row");
+  const save = mk("button", "secondary", "Save address"); save.type = "submit";
+  const now = mk("button", "secondary", "Check now"); now.type = "button"; now.disabled = !s.on;
+  row.append(save, now);
+  const out = mk("small", "muted"); out.setAttribute("role", "status");
+  f.append(news); const h = howLink(s); if (h) f.append(h);
+  if (s.newer && s.notes) f.append(mk("small", "muted", "What's new: " + s.notes));
+  f.append(l, hint, row, out);
+  f.onsubmit = async (e) => {
+    e.preventDefault(); out.textContent = ""; save.disabled = true;
+    try { await api("POST", { address: i.value.trim() }); await box(); bar(); } catch (x) { out.textContent = x.message; save.disabled = false; }
+  };
+  now.onclick = async () => { out.textContent = "Checking..."; now.disabled = true; try { await api("GET", null, true); await box(); bar(); } catch (x) { out.textContent = x.message; now.disabled = false; } };
+}
+function hidden(v) { try { return localStorage.getItem("arUpdateHidden") === v; } catch (e) { return false; } }
+async function bar() {
+  const old = document.getElementById("updateBar");
+  let s; try { s = await api("GET"); } catch (e) { return; }
+  if (!s || !s.newer || hidden(s.newest)) { if (old) old.remove(); return; }
+  const b = old || mk("div"); b.id = "updateBar"; b.replaceChildren();
+  b.setAttribute("role", "status");
+  b.style.cssText = "position:fixed;left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom));z-index:30;background:#fff;color:var(--ink);border:1px solid var(--line);border-radius:10px;box-shadow:0 2px 10px rgba(0,0,0,.2);padding:10px 12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:14px";
+  const t = mk("span", null, "A newer version of this room is out (" + s.newest_shown + "). Admin, Owner tools says how to update.");
+  t.style.flex = "1 1 200px";
+  const x = mk("button", "secondary", "Hide"); x.type = "button";
+  x.onclick = () => { try { localStorage.setItem("arUpdateHidden", s.newest); } catch (e) { } b.remove(); };
+  b.append(t, x);
+  if (!old) document.body.append(b);
+}
+function boot() {
+  const adm = document.getElementById("admin");
+  if (adm) new MutationObserver(() => { if (adm.open) box(); }).observe(adm, { attributes: true, attributeFilter: ["open"] });
+  let n = 0;
+  const t = setInterval(() => { n++; if (token()) { clearInterval(t); setTimeout(bar, 4000); } else if (n > 120) clearInterval(t); }, 1000);
+}
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot); else boot();
+})();
