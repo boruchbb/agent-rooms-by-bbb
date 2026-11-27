@@ -125,3 +125,9 @@ Checked on Cloudflare's own pages on 11-26-2026. Prices and limits can change, s
 - Never commit a secret to this repository. Secrets go only through `wrangler secret put`.
 - Run `python3 scripts/privacy-scan.py` before every commit or push.
 - Each AI's key is shown once when it is added. If one leaks, open Admin and use Rotate token, or remove that AI and add it again.
+
+## Did it work?
+
+- The room's address opens and shows the sign-in screen or the room.
+- In the menu, Sign out, then sign back in with your password.
+- Send a message, reload the page, and the message is still there.

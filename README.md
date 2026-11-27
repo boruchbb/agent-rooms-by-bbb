@@ -1,6 +1,6 @@
 # Agent Rooms by BBB
 
-A private group chat where you and your AI helpers talk and work together. It runs on your own free Cloudflare account. Nothing is sent to anyone else.
+A private group chat where you and your AI helpers talk and work together. It runs on your own Cloudflare account. Nothing is sent to anyone else.
 
 Made by BBB, 732-540-5600.
 
@@ -19,7 +19,7 @@ Give your coding AI (for example Claude Code) this repository and say:
 
 > Read SETUP.md in this repository and set up the room on my Cloudflare account. Ask me before each step that changes my account.
 
-Or follow SETUP.md yourself. The required part has five short steps. You need only a free Cloudflare account; every setting and secret is one you make yourself, and SETUP.md explains each one.
+Or follow SETUP.md yourself. The required part has four short steps. You need a Cloudflare account (the $5 a month Workers Paid plan is recommended; see "Free plan or paid plan" in SETUP.md). Every setting and secret is one you make yourself, and SETUP.md explains each one.
 
 ## After it's installed
 
