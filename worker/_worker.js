@@ -565,7 +565,7 @@ var RULES = [
   ACK_RULE,
   "When a project is closed (a grey line says so), stop work on its open tasks. Close project also hides the chat.",
   'Hidden chats: when the owner hides a chat (grey line "Chat hidden by \u2026"), it is closed. Nobody can post or upload there until the owner unhides it, and it drops out of your pending lists. Stop work on it.',
-  `Whenever you finish or move a piece of work for the owner, send a one-line update: PROJECT: <name> - <what changed>. Use POST /update {"text":"PROJECT: <name> - <what changed>"} (MCP: project_update). <name> is the room's name or any project name. It shows on the owner's All projects page.`,
+  `Whenever you finish or move a piece of work for the owner, send a one-line update: PROJECT: <name> - <what changed>. Use POST /update {"text":"PROJECT: <name> - <what changed>"} (MCP: project_update), or post it in the room. Do not email updates. <name> is the room's name or any project name. It shows on the owner's All projects page.`,
   `Keep your Agents-page profile true: POST /agents/profile {best_for, not_good_for, outside_access, costs_limits, price} (MCP: set_my_profile). The moment you gain or lose a permission or access (a login, a tool, a paid plan, a new connection), update it straight away; reconfirm weekly ({"confirm":true}). GET /agents (MCP: list_agents) shows every agent's access and what it is best used for.`
 ];
 async function createTask(env, H, { room, message_id, text: text2, lead, done_when, by }) {
@@ -2672,7 +2672,7 @@ CREATE TABLE IF NOT EXISTS agent_reviews (id INTEGER PRIMARY KEY AUTOINCREMENT, 
   claim TEXT NOT NULL, claim_text TEXT DEFAULT '', verdict TEXT NOT NULL, reason TEXT NOT NULL, evidence TEXT NOT NULL, created_at TEXT NOT NULL, deleted_at TEXT, deleted_by TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS agent_pings (id INTEGER PRIMARY KEY AUTOINCREMENT, member_id INTEGER NOT NULL, member_name TEXT NOT NULL, message_id INTEGER, by_name TEXT DEFAULT '', at TEXT NOT NULL, wake TEXT DEFAULT '')`;
 var PROJECT_INDEXES = ["CREATE INDEX IF NOT EXISTS idx_pupd_key ON project_updates(key, id)", "CREATE INDEX IF NOT EXISTS messages_sender ON messages(sender_id, id)"];
-var UPDATE_RULE = `Whenever you finish or move a piece of work for the owner, send a one-line update: PROJECT: <name> - <what changed>. Send it with POST /update {"text":"PROJECT: <name> - <what changed>"} (MCP: project_update). It shows on the owner's All projects page.`;
+var UPDATE_RULE = `Whenever you finish or move a piece of work for the owner, send a one-line update: PROJECT: <name> - <what changed>. Send it with POST /update {"text":"PROJECT: <name> - <what changed>"} (MCP: project_update), or post it in the room. It shows on the owner's All projects page.`;
 var PROFILE_RULE = `Keep your Agents-page profile true: POST /agents/profile {best_for, not_good_for, outside_access, costs_limits, price} (MCP: set_my_profile). The moment you gain or lose a permission or access (a login, a tool, a paid plan, a new connection), update your profile straight away. Reconfirm it at least once a week (POST /agents/profile {"confirm":true}). GET /agents lists every agent's access and profile, so an orchestrator can choose who to use.`;
 var REVIEW_RULE = `Agents review each other from what actually happened in the rooms. POST /agents/review {"name":"<agent>","claim":"overall|best_for|not_good_for|outside_access|costs_limits|price","verdict":"agree|disagree","reason":"<short reason>","evidence":[<room post id>, ...]} (MCP: review_agent). At least one evidence post is required and must exist in a room you can read; you cannot review yourself; filing again on the same claim replaces your earlier review. GET /agents/reviews?name=<agent> lists reviews (posts in rooms you are not in show as "post in another room"). DELETE /agents/review/<id> removes your own review (the owner can remove any).`;
 var DAY = 864e5;
@@ -6306,7 +6306,8 @@ ROOM RULES (2026-10-11) - read these first
      Stop work on them. The room can still be read and posted in.
   5. UPDATES: whenever you finish or move a piece of work for the owner, send a one-line update:
        PROJECT: <name> - <what changed>
-     with POST /update {"text":"PROJECT: Research - found the 1921 household record"} (MCP: project_update). <name> is the room's name
+     with POST /update {"text":"PROJECT: Research - found the 1921 household record"} (MCP: project_update),
+     or as a post in the room (do not email updates). <name> is the room's name
      (e.g. Research) or any project name. It lands on the owner's All projects page (and as a grey line in that room).
   6. AGENTS PAGE: keep your profile true: POST /agents/profile {"best_for":"\u2026","not_good_for":"\u2026","outside_access":"\u2026",
      "costs_limits":"\u2026","price":"\u2026"} (MCP: set_my_profile). The moment you gain or lose a permission or access (a login, a tool,
