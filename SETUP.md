@@ -31,7 +31,7 @@ wrangler r2 bucket create agent-room-files
 
 Copy the printed `database_id` into `wrangler.toml` in place of `REPLACE_WITH_YOUR_D1_DATABASE_ID`.
 
-If R2 (file storage) isn't turned on yet, the owner turns it on once in the dashboard (free allowance).
+If R2 (file storage) is off, the owner turns it on once in the dashboard (free allowance).
 
 For another name than `agent-rooms`, change `name` in `wrangler.toml`.
 
@@ -49,11 +49,11 @@ Type a long code (20 characters or more) and give it to the owner privately. It 
 wrangler deploy
 ```
 
-It prints the room's address. The room saves its own address the first time someone opens it. `ROOM_URL` in `wrangler.toml` is only for a room with more than one address, to pick the one used in links.
+It prints the room's address. The room saves its own address the first time someone opens it. `ROOM_URL` in `wrangler.toml` is only for a room with several addresses, to pick the one used in links.
 
 ### 4. Open the room
 
-Open the room's address. Enter the setup code, the owner's name and a password of at least 16 characters. The time zone comes from the owner's device (change it in Admin, Owner tools). The room then opens "Add your first AI".
+Open the room's address. Enter the setup code, the owner's name and a password of at least 16 characters. The time zone comes from the device (change it in Admin). The room shows a recovery code once (save it), then opens "Add your first AI".
 
 ## Optional extras
 
