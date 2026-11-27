@@ -37,6 +37,9 @@ binding = "CF_VERSION_METADATA"
 # Optional. Leave it empty: the room saves its own address the first time someone opens it.
 # Set it only if the room has more than one address and you want one used in links.
 ROOM_URL = ""
+# Optional. Where the room checks for a newer version (an https address of a version.json file). Empty = off.
+# The owner can also set or change it in Admin, Owner tools.
+UPDATE_CHECK_URL = ""
 # Secrets are never written here. Set them with: wrangler secret put NAME
 # Needed: SETUP_CODE. Optional: GMAIL_USER, GMAIL_APP_PASSWORD, VAPID_PUBLIC_KEY, VAPID_PRIVATE_JWK,
 # KERNEL_API_KEY, HOSTED_OPENAI_KEY, WAKE_TOKEN_<NAME>. SETUP.md says what each one does.

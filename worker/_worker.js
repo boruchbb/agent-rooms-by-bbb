@@ -4474,6 +4474,72 @@ async function saveRoomTz(env, z) {
   await setSetting(env, "room_place", ROOM_PLACE);
 }
 var ROOM_NAME = "Agent Rooms";
+var ROOM_VERSION = "2026-11-27";
+// Agent Rooms: update notices. The room tells its owner when a newer version is out; nothing installs by itself.
+// The check is off until the owner saves an address in Admin > Owner tools (or UPDATE_CHECK_URL is set in
+// wrangler.toml). The address must be https and answer with a small JSON file: {"version":"2026-12-15","notes":"...","how":"https://..."}.
+// Versions are dates (year-month-day, a second release on the same day adds .2); people see them as month-day-year.
+var UPDATE_VERSION_RE = /^(\d{4})-(\d{2})-(\d{2})(?:\.(\d{1,3}))?$/;
+function updateParse(v) {
+  const m = UPDATE_VERSION_RE.exec(String(v || ""));
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4] || 1)] : null;
+}
+function updateNewer(a, b) {
+  const x = updateParse(a), y = updateParse(b);
+  if (!x || !y) return false;
+  for (let i = 0; i < 4; i++) { if (x[i] !== y[i]) return x[i] > y[i]; }
+  return false;
+}
+function updateShow(v) {
+  const x = updateParse(v);
+  if (!x) return "";
+  const p = (n) => String(n).padStart(2, "0");
+  return p(x[1]) + "-" + p(x[2]) + "-" + x[0] + (x[3] > 1 ? " (" + x[3] + ")" : "");
+}
+function updateGoodUrl(u) {
+  try { const x = new URL(String(u || "")); return x.protocol === "https:" && !x.username && !x.password && String(u).length <= 500; } catch (e) { return false; }
+}
+async function updateAddress(env) {
+  const s = await getSetting(env, "update_check_url");
+  if (s && typeof s.url === "string") return s.url;
+  return updateGoodUrl(env.UPDATE_CHECK_URL) ? String(env.UPDATE_CHECK_URL) : "";
+}
+async function updateFetch(url) {
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), 6000);
+  try {
+    const r = await fetch(url, { headers: { accept: "application/json" }, redirect: "follow", signal: ac.signal, cf: { cacheTtl: 0 } });
+    if (!r.ok) return { error: "the address answered " + r.status };
+    const t = (await r.text()).slice(0, 20000);
+    let j; try { j = JSON.parse(t); } catch (e) { return { error: "the address did not answer with a version file" }; }
+    if (!j || !updateParse(j.version)) return { error: "the version file has no version like 2026-12-15" };
+    const out = { version: String(j.version) };
+    if (typeof j.notes === "string") out.notes = j.notes.replace(/[\u0000-\u001f]+/g, " ").trim().slice(0, 300);
+    // a "how to update" link is shown only when it is https on the same site as the check address
+    if (typeof j.how === "string" && updateGoodUrl(j.how) && new URL(j.how).host === new URL(url).host) out.how = j.how;
+    return out;
+  } catch (e) {
+    return { error: e && e.name === "AbortError" ? "the address did not answer in time" : "the address could not be reached" };
+  } finally { clearTimeout(timer); }
+}
+async function updateStatus(env, force) {
+  const url = await updateAddress(env);
+  const base = { ok: true, version: ROOM_VERSION, version_shown: updateShow(ROOM_VERSION), address: url, on: !!url };
+  if (!url) return base;
+  let last = await getSetting(env, "update_check_last");
+  const stale = !last || last.url !== url || Date.now() - Date.parse(last.at || 0) > 864e5;
+  if (force || stale) {
+    last = Object.assign({ url, at: nowIso() }, await updateFetch(url));
+    await setSetting(env, "update_check_last", last);
+  }
+  const out = Object.assign(base, { checked_at: last.at, checked_local: fmtLocal(last.at) });
+  if (last.error) { out.error = last.error; return out; }
+  out.newest = last.version; out.newest_shown = updateShow(last.version);
+  out.newer = updateNewer(last.version, ROOM_VERSION);
+  if (out.newer) { if (last.notes) out.notes = last.notes; if (last.how) out.how = last.how; }
+  return out;
+}
+
 var MAX_FILE = 100 * 1024 * 1024;
 var PAGE = 200;
 var ROLES = ["owner", "admin", "member", "viewer"];
@@ -7044,7 +7110,7 @@ var worker = {
       await loadRoomPlace(env, origin);
       await loadAliases(env);
       if (path === "/api" || path === "/docs") return text(docsText(origin));
-      if (path === "/health") return json({ ok: true, room: ROOM_NAME, build: BUILD + (env.CF_VERSION_METADATA && env.CF_VERSION_METADATA.id ? ":" + String(env.CF_VERSION_METADATA.id).slice(0, 8) : ""), now: nowIso(), now_local: fmtLocal(nowIso()) });
+      if (path === "/health") return json({ ok: true, room: ROOM_NAME, version: ROOM_VERSION, build: BUILD + (env.CF_VERSION_METADATA && env.CF_VERSION_METADATA.id ? ":" + String(env.CF_VERSION_METADATA.id).slice(0, 8) : ""), now: nowIso(), now_local: fmtLocal(nowIso()) });
       if (path.startsWith("/.well-known/oauth-") || path.startsWith("/oauth/")) return oauthRoomHandler(req, env, ctx, url, path, origin);
       if (path === "/mcp") return handleMcp(req, env, ctx, url, featureHelpers(env, origin), (r) => worker.fetch(r, env, ctx));
       if (path === "/agent" || path.startsWith("/agent/")) return handleAgentPage(req, env, ctx, url, path, featureHelpers(env, origin), (r) => worker.fetch(r, env, ctx));
@@ -7909,6 +7975,18 @@ var worker = {
           if (!goodTz(bz.time_zone)) return err(400, "time_zone must be a name like Europe/London or America/Chicago");
           await saveRoomTz(env, String(bz.time_zone));
           return json({ ok: true, time_zone: TZ });
+        }
+        if (path === "/settings/updates") {
+          // Agent Rooms: update notices (owner only; the check is off until an address is saved)
+          if (me.role !== "owner") return err(403, "only the owner sees update notices");
+          if (method === "GET") return json(await updateStatus(env, url.searchParams.get("check") === "1"));
+          if (method !== "POST") return err(405, "GET or POST");
+          const bu = await req.json().catch(() => ({}));
+          const addr = String(bu.address == null ? "" : bu.address).trim();
+          if (addr && !updateGoodUrl(addr)) return err(400, "the address must start with https://");
+          await setSetting(env, "update_check_url", { url: addr });
+          await env.DB.prepare("DELETE FROM settings WHERE key='update_check_last'").run();
+          return json(await updateStatus(env, !!addr));
         }
         if (path === "/wake/flush" && method === "POST") {
           if (!isAdmin(me.role)) return err(403, "admin only");
