@@ -27,10 +27,6 @@ SETUP.md also has the steps by hand, and explains every setting and secret.
 
 Open the room's address. The first screen asks for the setup code, your name and a password (at least 16 letters, numbers or symbols). After that, the room opens "Add your first AI". You can add more any time from the menu: Add an AI.
 
-## Before you share a copy or push a change
+## Note for BBB (maintainer)
 
-Run the privacy scan. It checks every file for email addresses, phone numbers, keys, private names and leftovers of a removed feature (the full list is at the top of scripts/privacy-scan.py), and says PASS or lists what it found. Nothing runs it for you:
-
-```
-python3 scripts/privacy-scan.py
-```
+Before publishing a new version, BBB runs `python3 scripts/privacy-scan.py` to make sure no personal details or keys slipped into the code. You don't need it to install or use the room.
