@@ -3375,7 +3375,7 @@ function form(card, st) {
       box.style.cssText = "font:600 18px/1.5 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.04em;text-align:center;user-select:all;padding:10px;border:1px dashed #8696a0;border-radius:8px";
       const said = mk("small", "muted"); said.setAttribute("role", "status");
       const copy = mk("button", "secondary", "Copy code"); copy.type = "button";
-      copy.onclick = async () => { try { await navigator.clipboard.writeText(j.recovery_code); said.textContent = "Copied."; } catch (x) { said.textContent = "Select the code and copy it."; } };
+      copy.onclick = async () => { let ok = false; try { await navigator.clipboard.writeText(j.recovery_code); ok = true; } catch (x) { } if (!ok) { try { const r = document.createRange(); r.selectNodeContents(box); const s = window.getSelection(); s.removeAllRanges(); s.addRange(r); ok = document.execCommand("copy"); if (ok) s.removeAllRanges(); } catch (x) { ok = false; } } said.textContent = ok ? "Copied." : "The code is selected. Copy it yourself."; }; // CHANGED 12-02-2026: second way to copy
       const next = mk("button", "primary", "I saved it, continue"); next.type = "button"; next.onclick = open;
       card.textContent = "";
       card.append(mk("h1", null, "Save your recovery code"), mk("p", null, "If you ever forget your password, this code lets you set a new one from the sign-in screen (Forgot your password?)."), box,
