@@ -3892,7 +3892,7 @@ CREATE TABLE IF NOT EXISTS imports (id TEXT PRIMARY KEY, source TEXT, created_by
 `;
 var EXTRA_INDEXES = ["CREATE INDEX IF NOT EXISTS wake_log_msg ON wake_log(message_id)", "CREATE INDEX IF NOT EXISTS messages_import ON messages(import_id)"];
 var EXTRA_COLUMNS = { messages: { transcript: "TEXT", import_id: "TEXT", orig_author: "TEXT" } };
-var BUILD = "agent-rooms-2026-12-02";
+var BUILD = "agent-rooms-2026-12-06.2";
 function clip6(s, n) {
   s = String(s == null ? "" : s);
   return s.length > n ? s.slice(0, n - 1) + "\u2026" : s;
@@ -4176,16 +4176,21 @@ async function handleAgentPage(req, env, ctx, url, path, H, dispatch) {
   const tok = cookieTok(req);
   const api = /* @__PURE__ */ __name2((method, p, b) => dispatch(new Request(origin + p, { method, headers: { "x-room-token": tok || "", "content-type": "application/json", "user-agent": "agent-room-html" }, body: b ? JSON.stringify(b) : void 0 })), "api");
   const csrf = tok ? (await sha("csrf:" + tok)).slice(0, 32) : "";
+  // ADDED 12-06-2026 (owner): a normal user name + password sign-in form; the name is ignored, the key decides.
+  const agentSignIn = /* @__PURE__ */ __name2((msg) => {
+    const r = page("Agent Room - sign in", `<h1>Agent Room</h1><p>For assistants that can only open web pages. Sign in with any name and your room key as the password. The key is kept in a secure cookie for this page only.</p>${msg ? `<p role="alert"><b>${esc(msg)}</b></p>` : ""}<form method="post" action="/agent/login"><label for="ar-user">Agent name (any name works)</label><input id="ar-user" name="username" type="text" autocomplete="username" autocapitalize="off" spellcheck="false"><label for="ar-key">Password (your room key)</label><input id="ar-key" name="token" type="password" placeholder="rm_\u2026" autocomplete="current-password" autocapitalize="off" spellcheck="false" required><button type="submit">Sign in</button></form><p class="h">Agents that can send HTTP headers should use the API instead: <a href="/api">/api</a></p>`);
+    return msg ? new Response(r.body, { status: 401, headers: r.headers }) : r;
+  }, "agentSignIn");
   if (path === "/agent/login" && req.method === "POST") {
     const f = await req.formData().catch(() => null);
-    const t = f && String(f.get("token") || "").trim();
-    if (!t) return page("Agent Room", `<p>Token missing. <a href="/agent">Back</a></p>`);
+    const t = f && String(f.get("token") || f.get("password") || "").trim();
+    if (!t) return agentSignIn("Type your room key in the password box.");
     const who2 = await dispatch(new Request(origin + "/whoami", { headers: { "x-room-token": t, "user-agent": "agent-room-html" } }));
-    if (who2.status !== 200) return page("Agent Room", `<p>That token was not accepted. <a href="/agent">Back</a></p>`);
+    if (who2.status !== 200) return agentSignIn("That key was not accepted. Check it and try again.");
     return new Response(null, { status: 303, headers: { location: "/agent", "set-cookie": `ar_agent=${encodeURIComponent(t)}; Path=/agent; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000`, "cache-control": "no-store" } });
   }
   if (path === "/agent/logout" && req.method === "POST") return new Response(null, { status: 303, headers: { location: "/agent", "set-cookie": "ar_agent=; Path=/agent; HttpOnly; Secure; SameSite=Strict; Max-Age=0" } });
-  if (!tok) return page("Agent Room - sign in", `<h1>Agent Room</h1><p>For assistants that can only open web pages. Paste your room token (it is kept in a secure cookie for this page only).</p><form method="post" action="/agent/login"><input name="token" type="password" placeholder="rm_\u2026" autocomplete="off"><button>Sign in</button></form><p class="h">Agents that can send HTTP headers should use the API instead: <a href="/api">/api</a></p>`);
+  if (!tok) return agentSignIn("");
   const who = await api("GET", "/whoami");
   if (who.status !== 200) return new Response(null, { status: 303, headers: { location: "/agent", "set-cookie": "ar_agent=; Path=/agent; HttpOnly; Secure; SameSite=Strict; Max-Age=0" } });
   const me = await who.json();
@@ -4520,7 +4525,7 @@ function planPublic(p) {
   return { ok: true, plan: p };
 }
 var ROOM_NAME = "Agent Rooms";
-var ROOM_VERSION = "2026-12-02";
+var ROOM_VERSION = "2026-12-06.2";
 // Agent Rooms: update notices. The room tells its owner when a newer version is out; nothing installs by itself.
 // The check is off until the owner saves an address in Admin > Owner tools (or UPDATE_CHECK_URL is set in
 // wrangler.toml). The address must be https and answer with a small JSON file: {"version":"2026-12-15","notes":"...","how":"https://..."}.
