@@ -155,6 +155,80 @@ function openColors() {
 function isMine(m) { return state.me && m.from === state.me.name; }
 function preview(m) { if (m.deleted) return "🚫 Message deleted"; if (m.kind === "poll" && m.poll) return "📊 " + m.poll.question; if (m.kind === "call" && m.call) return "📞 " + (m.call.title || m.call.counterpart || "Call"); if (m.kind === "voice") return "🎤 Voice note" + (m.duration_ms ? " (" + fmtDur(m.duration_ms) + ")" : ""); if (m.kind === "file") return "📎 " + (m.file ? m.file.name : "file") + (m.text ? " · " + m.text : ""); return m.text || ""; }
 function toast(t, ms = 2200) { const el = $("toast"); el.textContent = t; el.hidden = false; clearTimeout(toast._t); toast._t = setTimeout(() => el.hidden = true, ms); }
+// ---------- CHANGED 12-14-2026: one copy function for every Copy button ----------
+// The 12-02 fix gave only the Add an AI walkthrough a second way to copy. Every other Copy button here used only the browser's
+// clipboard, so on a computer that blocks it nothing was copied. Now every button goes through copyText():
+// 1) the browser's clipboard, 2) the older copy command, 3) if both are blocked, the real text (never dots) is shown, already selected,
+// right under the button, or in a small window when the button is no longer on screen, so the person can copy it by hand.
+function copyOld(text, near) {
+  const host = (near && near.isConnected && near.closest && near.closest("dialog")) || document.body; // a modal dialog blocks focus outside it
+  const ta = document.createElement("textarea");
+  ta.value = text; ta.readOnly = true; ta.setAttribute("aria-hidden", "true"); ta.tabIndex = -1;
+  ta.style.cssText = "position:fixed;top:0;left:0;width:2px;height:2px;padding:0;border:0;margin:0;opacity:0;font-size:16px";
+  host.appendChild(ta);
+  let ok = false;
+  try { ta.focus({ preventScroll: true }); ta.select(); ta.setSelectionRange(0, ta.value.length); ok = document.execCommand("copy"); } catch (e) { ok = false; }
+  ta.remove();
+  try { if (near && near.isConnected && near.focus) near.focus({ preventScroll: true }); } catch (e) { }
+  return !!ok;
+}
+function copyBox(text) {
+  const ta = document.createElement("textarea"); ta.className = "out"; ta.value = text; ta.readOnly = true; ta.spellcheck = false;
+  ta.setAttribute("aria-label", "Text to copy"); ta.rows = Math.min(8, Math.max(2, Math.ceil(text.length / 34)));
+  ta.style.cssText = "display:block;width:100%;box-sizing:border-box;border:1px solid #d1d7db;font-size:16px;resize:vertical;word-break:break-all;white-space:pre-wrap;max-height:40vh";
+  const sel = () => { try { ta.focus({ preventScroll: true }); ta.select(); ta.setSelectionRange(0, ta.value.length); } catch (e) { } };
+  ta.onfocus = sel; ta.onclick = sel; ta._sel = sel; return ta;
+}
+const COPY_HAND_WORDS = "Your browser blocked the Copy button. The text below is already selected: copy it yourself (Ctrl+C, or Cmd+C on a Mac), then paste it where you need it.";
+function clearCopyByHand(scope) { (scope || document).querySelectorAll(".ar-copy-by-hand").forEach(w => w.remove()); }
+function copyByHand(btn, text) {
+  const onScreen = btn && btn.isConnected && btn.parentNode && btn.getClientRects().length > 0;
+  if (!onScreen) { // e.g. the message menu, which closes before copying: show the text in a small window instead
+    let d = $("copyHandDlg");
+    if (!d) {
+      d = document.createElement("dialog"); d.id = "copyHandDlg"; d.className = "dlg small";
+      const head = document.createElement("div"); head.className = "dlghead";
+      const h = document.createElement("h2"); h.textContent = "Copy this text";
+      const x = document.createElement("button"); x.type = "button"; x.className = "iconbtn"; x.setAttribute("aria-label", "Close"); x.textContent = "✕"; x.onclick = () => d.close();
+      head.append(h, x); d.appendChild(head);
+      const body = document.createElement("div"); body.className = "stack ar-copy-hand-body"; d.appendChild(body);
+      const row = document.createElement("div"); row.className = "row";
+      const done = document.createElement("button"); done.type = "button"; done.className = "primary"; done.textContent = "Done"; done.onclick = () => d.close();
+      row.appendChild(done); d.appendChild(row);
+      d.addEventListener("close", () => { const b = d.querySelector(".ar-copy-hand-body"); if (b) b.textContent = ""; }); // the text is not kept after closing
+      document.body.appendChild(d);
+    }
+    const body = d.querySelector(".ar-copy-hand-body"); body.textContent = "";
+    const p = document.createElement("p"); p.className = "muted small"; p.textContent = COPY_HAND_WORDS;
+    const ta = copyBox(text); body.append(p, ta);
+    if (!d.open) d.showModal();
+    ta._sel(); return;
+  }
+  const anchor = (btn.closest && btn.closest(".pj-btns")) || btn; // a row of buttons: put the box under the whole row
+  const holder = anchor.parentNode;
+  const nx = anchor.nextElementSibling; let w = nx && nx.classList && nx.classList.contains("ar-copy-by-hand") ? nx : null;
+  if (w) w.textContent = ""; else { w = document.createElement("div"); w.className = "stack ar-copy-by-hand"; holder.insertBefore(w, anchor.nextSibling); }
+  const p = document.createElement("p"); p.className = "muted small"; p.textContent = COPY_HAND_WORDS;
+  const ta = copyBox(text); w.append(p, ta);
+  ta._sel(); try { ta.scrollIntoView({ block: "nearest" }); } catch (e) { }
+}
+// btn: the button pressed. opts.label: its words to put back after "Copied". opts.toast: say this in a toast instead of changing the button.
+async function copyText(text, btn, opts) {
+  opts = opts || {}; text = String(text == null ? "" : text);
+  let ok = false;
+  try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(text); ok = true; } } catch (e) { ok = false; }
+  if (!ok) ok = copyOld(text, btn);
+  if (ok) {
+    if (btn && btn.isConnected) { const a = (btn.closest && btn.closest(".pj-btns")) || btn; const n = a.nextElementSibling; if (n && n.classList && n.classList.contains("ar-copy-by-hand")) n.remove(); }
+    if (opts.toast) toast(opts.toast);
+    else if (btn) { const label = opts.label || btn.textContent; btn.textContent = "Copied"; clearTimeout(btn._copyT); btn._copyT = setTimeout(() => { if (btn.textContent === "Copied") btn.textContent = label; }, 2500); }
+  } else {
+    if (btn && opts.label) btn.textContent = opts.label;
+    copyByHand(btn, text);
+  }
+  return ok;
+}
+window.__arCopy = copyText; // the setup screen's recovery code (further down this file) uses the same function
 
 const URL_RE = /(https?:\/\/[^\s<>"')\]]+[^\s<>"')\].,;:!?])/g;
 function renderBody(text, el) {
@@ -790,7 +864,7 @@ function openSheet(m) {
 async function sheetAction(act) {
   const m = sheetMsg; $("sheet").hidden = true; if (!m) return;
   if (act === "reply") setReply(m);
-  if (act === "copy") { const tx = m.kind === "voice" ? (transcriptFor(m) ? stripTranscript(transcriptFor(m).text) : "") : m.text; try { await navigator.clipboard.writeText(tx || ""); toast("Copied"); } catch (e) { toast("Copy failed"); } }
+  if (act === "copy") { const tx = m.kind === "voice" ? (transcriptFor(m) ? stripTranscript(transcriptFor(m).text) : "") : m.text; await copyText(tx || "", null, { toast: "Copied" }); } // CHANGED 12-14-2026: shared copy with a second way
   if (act === "download") download(m);
   if (act === "edit") startEdit(m);
   if (act === "delete") { if (!confirm("Delete this message for everyone?")) return; try { const r = await api("/messages/" + m.id, { method: "DELETE" }); applyChanges([r.message]); toast("Deleted"); } catch (e) { toast(e.message); } }
@@ -1291,6 +1365,7 @@ function showOnboard(name, tok) {
   $("tokenBearer").textContent = tok ? "Bearer " + tok : ""; $("copyBearer").textContent = "Copy as Bearer"; // ADDED 2026-10-29
   $("copyToken").textContent = "Copy key"; $("copyOnboard").textContent = "Copy onboarding message";
   $("obText").textContent = onboardingText(name);
+  clearCopyByHand(d); // CHANGED 12-14-2026: no earlier key left in a copy-by-hand box
   d.showModal();
 }
 
@@ -1370,9 +1445,9 @@ async function boot() {
   $("bmJumpBtn").onclick = () => BM.jump(); // ADDED 2026-10-07: bookmark
   document.querySelectorAll("#sheet .sheetbody > button[data-act]").forEach(b => b.onclick = () => sheetAction(b.dataset.act));
   document.querySelectorAll("[data-close]").forEach(b => b.onclick = () => { const d = b.closest("dialog"); if (d) d.close(); else b.closest(".sheet").hidden = true; });
-  $("copyToken").onclick = async () => { try { await navigator.clipboard.writeText($("tokenValue").textContent); $("copyToken").textContent = "Copied"; } catch (e) { $("copyToken").textContent = "Select and copy"; } };
-  $("copyBearer").onclick = async () => { try { await navigator.clipboard.writeText("Bearer " + $("tokenValue").textContent); $("copyBearer").textContent = "Copied"; } catch (e) { $("copyBearer").textContent = "Select and copy"; } }; // ADDED 2026-10-29 (the owner, WhatsApp 12:48 AM)
-  $("copyOnboard").onclick = async () => { try { await navigator.clipboard.writeText($("obText").textContent); $("copyOnboard").textContent = "Copied"; } catch (e) { $("copyOnboard").textContent = "Select and copy"; } }; // ADDED 2026-10-11
+  $("copyToken").onclick = () => copyText($("tokenValue").textContent, $("copyToken"), { label: "Copy key" }); // CHANGED 12-14-2026: shared copy with a second way
+  $("copyBearer").onclick = () => copyText("Bearer " + $("tokenValue").textContent, $("copyBearer"), { label: "Copy as Bearer" }); // CHANGED 12-14-2026 // ADDED 2026-10-29 (the owner, WhatsApp 12:48 AM)
+  $("copyOnboard").onclick = () => copyText($("obText").textContent, $("copyOnboard"), { label: "Copy onboarding message" }); // CHANGED 12-14-2026 // ADDED 2026-10-11
   $("addForm").onsubmit = async e => { e.preventDefault(); try { const flags = $("addTranscriber").checked ? ["transcriber"] : []; const r = await postJSON("/members", { name: $("addName").value.trim(), role: $("addRole").value, note: $("addNote").value.trim(), flags }); $("addName").value = ""; $("addNote").value = ""; showToken(r.token, r.member.name); renderMembers(); } catch (err) { out(err.message); } };
   $("newOwnerLink").onclick = async () => { try { const r = await postJSON("/owner-link", {}); out("One-time owner link (opens the room signed in as owner, once):\n" + r.owner_link); } catch (e) { out(e.message); } };
   $("pinSetForm").onsubmit = async e => { e.preventDefault(); try { await postJSON("/pin/set", { pin: $("pinSet").value }); $("pinSet").value = ""; out("Password updated."); } catch (err) { out(err.message); } };
@@ -2794,14 +2869,8 @@ async function openAgents() {
   body.appendChild(mk("h3", "pj-h", "Agents to consider (" + cons.length + ")"));
   const expRow = mk("div", "pj-btns cat-tools");
   expRow.append(
-    pjBtn("\ud83d\udccb Copy text", "secondary", async () => {
-      const txt = formatCatalogText(cons, conn);
-      try { await navigator.clipboard.writeText(txt); toast("Copied ranked list (" + cons.length + " agents)"); }
-      catch (e) {
-        const ta = mk("textarea"); ta.value = txt; ta.style.position = "fixed"; ta.style.opacity = "0"; document.body.appendChild(ta); ta.select();
-        try { document.execCommand("copy"); toast("Copied ranked list (" + cons.length + " agents)"); } catch (e2) { toast("Could not copy automatically"); }
-        ta.remove();
-      }
+    pjBtn("\ud83d\udccb Copy text", "secondary", async (e) => { // CHANGED 12-14-2026: shared copy (execCommand's answer was never checked before)
+      await copyText(formatCatalogText(cons, conn), e && e.currentTarget, { toast: "Copied ranked list (" + cons.length + " agents)" });
     }),
     pjBtn("\u2b07 Export CSV", "secondary", () => {
       const day = new Date().toISOString().slice(0, 10);
@@ -3028,7 +3097,7 @@ function addAgentBox() {
       res.appendChild(mk("b", null, r.member.name + " is added (in General). Its key, shown once:"));
       const k = mk("code", "ag-keyval", r.token); res.appendChild(k);
       res.appendChild(mk("p", "muted small", "For a custom connector (/mcp):")); res.appendChild(mk("code", "ag-keyval", "Bearer " + r.token)); // ADDED 2026-10-29
-      const kb = mk("div", "pj-btns"); kb.append(pjBtn("Copy key", "secondary", async () => { try { await navigator.clipboard.writeText(r.token); toast("Copied"); } catch (e) { toast("Select the key and copy it"); } }), pjBtn("Copy as Bearer", "secondary", async () => { try { await navigator.clipboard.writeText("Bearer " + r.token); toast("Copied"); } catch (e) { toast("Select the Bearer line and copy it"); } }), pjBtn("Done", "secondary", () => { res.hidden = true; open.hidden = false; nm.value = ""; nt.value = ""; openAgents(); }));
+      const kb = mk("div", "pj-btns"); kb.append(pjBtn("Copy key", "secondary", (e) => copyText(r.token, e.currentTarget, { label: "Copy key" })), pjBtn("Copy as Bearer", "secondary", (e) => copyText("Bearer " + r.token, e.currentTarget, { label: "Copy as Bearer" })), pjBtn("Done", "secondary", () => { res.hidden = true; open.hidden = false; nm.value = ""; nt.value = ""; openAgents(); })); // CHANGED 12-14-2026: shared copy with a second way
       res.appendChild(kb);
       res.appendChild(mk("p", "muted small", "Give this key to the agent now; it can't be shown again (a new one can be made in Admin). The agent sends it as the X-Room-Token header; \u22ee \u2192 How agents use this has the rest."));
     } catch (e) { toast(e.message); }
@@ -3375,7 +3444,7 @@ function form(card, st) {
       box.style.cssText = "font:600 18px/1.5 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.04em;text-align:center;user-select:all;padding:10px;border:1px dashed #8696a0;border-radius:8px";
       const said = mk("small", "muted"); said.setAttribute("role", "status");
       const copy = mk("button", "secondary", "Copy code"); copy.type = "button";
-      copy.onclick = async () => { let ok = false; try { await navigator.clipboard.writeText(j.recovery_code); ok = true; } catch (x) { } if (!ok) { try { const r = document.createRange(); r.selectNodeContents(box); const s = window.getSelection(); s.removeAllRanges(); s.addRange(r); ok = document.execCommand("copy"); if (ok) s.removeAllRanges(); } catch (x) { ok = false; } } said.textContent = ok ? "Copied." : "The code is selected. Copy it yourself."; }; // CHANGED 12-02-2026: second way to copy
+      copy.onclick = async () => { let ok = false; if (window.__arCopy) { ok = await window.__arCopy(j.recovery_code, copy, { label: "Copy code" }); said.textContent = ok ? "Copied." : ""; return; } try { await navigator.clipboard.writeText(j.recovery_code); ok = true; } catch (x) { } if (!ok) { try { const r = document.createRange(); r.selectNodeContents(box); const s = window.getSelection(); s.removeAllRanges(); s.addRange(r); ok = document.execCommand("copy"); if (ok) s.removeAllRanges(); } catch (x) { ok = false; } } said.textContent = ok ? "Copied." : "The code is selected. Copy it yourself."; }; // CHANGED 12-14-2026: the shared copy function
       const next = mk("button", "primary", "I saved it, continue"); next.type = "button"; next.onclick = open;
       card.textContent = "";
       card.append(mk("h1", null, "Save your recovery code"), mk("p", null, "If you ever forget your password, this code lets you set a new one from the sign-in screen (Forgot your password?)."), box,
