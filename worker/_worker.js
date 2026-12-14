@@ -1075,6 +1075,7 @@ var FEATURE_INDEXES = [
 var FEATURE_COLUMNS = { polls: { multi: "INTEGER DEFAULT 0", reminded_at: "TEXT", reminded_by: "TEXT", creator_votes: "INTEGER" }, rooms: { grp: "TEXT", emoji: "TEXT", favorite: "INTEGER DEFAULT 0" }, messages: { a2a: "INTEGER", priv: "INTEGER" }, room_reads: { activity_at: "TEXT" } };
 var DEF_LIMITS = { loop_cap: 60, loop_window_min: 60, per_minute: 20, per_hour: 300 };
 var COUNTED = "kind NOT IN ('transcript','system')";
+var REAL_MEMBER_SQL = "COALESCE(flags,'') NOT LIKE '%system%'"; // ADDED 12-14-2026: members that are people or agents, not the room's own notice sender
 var WEBHOOK_TIMEOUT_MS = 5e3;
 var WEBHOOK_PER_MIN = 30;
 var WEBHOOK_MAX_FAILS = 10;
@@ -3892,7 +3893,7 @@ CREATE TABLE IF NOT EXISTS imports (id TEXT PRIMARY KEY, source TEXT, created_by
 `;
 var EXTRA_INDEXES = ["CREATE INDEX IF NOT EXISTS wake_log_msg ON wake_log(message_id)", "CREATE INDEX IF NOT EXISTS messages_import ON messages(import_id)"];
 var EXTRA_COLUMNS = { messages: { transcript: "TEXT", import_id: "TEXT", orig_author: "TEXT" } };
-var BUILD = "agent-rooms-2026-12-14";
+var BUILD = "agent-rooms-2026-12-14.2";
 function clip6(s, n) {
   s = String(s == null ? "" : s);
   return s.length > n ? s.slice(0, n - 1) + "\u2026" : s;
@@ -4525,7 +4526,7 @@ function planPublic(p) {
   return { ok: true, plan: p };
 }
 var ROOM_NAME = "Agent Rooms";
-var ROOM_VERSION = "2026-12-14";
+var ROOM_VERSION = "2026-12-14.2";
 // Agent Rooms: update notices. The room tells its owner when a newer version is out; nothing installs by itself.
 // The check is off until the owner saves an address in Admin > Owner tools (or UPDATE_CHECK_URL is set in
 // wrangler.toml). The address must be https and answer with a small JSON file: {"version":"2026-12-15","notes":"...","how":"https://..."}.
@@ -7329,12 +7330,14 @@ var worker = {
       if (path === "/agent" || path.startsWith("/agent/")) return handleAgentPage(req, env, ctx, url, path, featureHelpers(env, origin), (r) => worker.fetch(r, env, ctx));
       const ip = req.headers.get("cf-connecting-ip") || "0.0.0.0";
       if (path === "/setup/status" && method === "GET") {
-        const count0 = await env.DB.prepare("SELECT COUNT(*) c FROM members").first("c");
+        // CHANGED 12-14-2026: count only real members. The room's own notice sender ("Room", flags "system") can be made before
+        // anyone sets the room up (for example by a digest or other notice), and it used to make a fresh room look already set up.
+        const count0 = await env.DB.prepare(`SELECT COUNT(*) c FROM members WHERE ${REAL_MEMBER_SQL}`).first("c");
         return json({ ok: true, room: ROOM_NAME, needs_setup: count0 === 0, code_ready: !!env.SETUP_CODE, pin_min: PIN_MIN, time_zone: TZ });
       }
       if (path === "/setup" && method === "POST") {
         // First-run setup (Agent Rooms): only while the room has no members, and only with the SETUP_CODE secret.
-        const count = await env.DB.prepare("SELECT COUNT(*) c FROM members").first("c");
+        const count = await env.DB.prepare(`SELECT COUNT(*) c FROM members WHERE ${REAL_MEMBER_SQL}`).first("c"); // CHANGED 12-14-2026: real members only
         if (count > 0) return err(410, "room already set up");
         if (!env.SETUP_CODE) return err(403, "set the SETUP_CODE secret first (see SETUP.md)");
         if (!await rateLimit(env, "setup", ip)) return err(429, "too many attempts; try again in 15 minutes");
@@ -7344,7 +7347,8 @@ var worker = {
         if (!NAME_RE.test(name) || name.toLowerCase() === "all") return err(400, NAME_RULE);
         const pinErr = pinRuleError(String(body4.pin || ""));
         if (pinErr) return err(400, pinErr);
-        const r = await env.DB.prepare("INSERT INTO members (name, name_lc, role, note, flags, created_at) SELECT ?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM members) RETURNING id").bind(name, name.toLowerCase(), "owner", "", "", nowIso()).first();
+        if (await env.DB.prepare("SELECT 1 x FROM members WHERE name_lc=?").bind(name.toLowerCase()).first("x")) return err(400, "that name is already used by the room itself; please pick another name"); // ADDED 12-14-2026
+        const r = await env.DB.prepare(`INSERT INTO members (name, name_lc, role, note, flags, created_at) SELECT ?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM members WHERE ${REAL_MEMBER_SQL}) RETURNING id`).bind(name, name.toLowerCase(), "owner", "", "", nowIso()).first(); // CHANGED 12-14-2026: real members only
         if (!r) return err(410, "room already set up");
         await env.DB.prepare("INSERT OR IGNORE INTO room_members (room_id, member_id, added_at) VALUES (?,?,?)").bind(GENERAL, r.id, nowIso()).run().catch(() => {});
         await setPin(env, String(body4.pin));
